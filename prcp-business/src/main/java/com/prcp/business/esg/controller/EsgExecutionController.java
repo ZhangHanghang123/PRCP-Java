@@ -10,6 +10,23 @@ import java.util.Map;
 /**
  * <p>ESG 执行 Controller (5 端点, 对齐 Python routers/esg.py)</p>
  *
+ * <p><b>⚠️ 已弃用 (Deprecated) —— 请改用 ESG 场景工厂桥接接口</b></p>
+ *
+ * <p>本组端点是 Java 版<b>自研 HJM / PCA</b> 的实现, 已被 2026-12-11 的
+ * 「ESG 场景工厂」重构取代。新版不再自研算法, 改为桥接 citideepalm 的
+ * HJM 5F 引擎 (口径与 Python 版 100% 一致)。</p>
+ *
+ * <p>新路径:
+ * <ul>
+ *   <li>情景生成 — {@code POST /esg-bridge/generate}</li>
+ *   <li>情景包列表 / 详情 — {@code GET /esg-bridge/packages[/{id}]}</li>
+ *   <li>PCA 因子 — {@code GET /esg-bridge/packages/{id}/pca}</li>
+ *   <li>利率情景四视图 — {@code GET /esg-bridge/packages/{id}/scenarios}</li>
+ * </ul>
+ *
+ * <p>保留本组端点的原因: 历史运行记录与 prcp_esg_scenario 数据仍需可查,
+ * 且旧「一键演示」入口暂未下线。<b>新功能请一律走桥接接口。</b></p>
+ *
  * <p>详细说明:
  * <ul>
  *   <li>业务背景: ESG (经济情景生成) 的核心执行流: PCA 拟合 → HJM 模型生成 → 情景生成 → 一键全跑; case/run 是单条情景的快速跑</li>
@@ -23,8 +40,11 @@ import java.util.Map;
  *
  * @author zhanghh
  * @since 2026-10-09
+ * @deprecated 2026-12-11 被 {@code EsgBridgeController} 取代, 仅保留历史兼容
  * @see com.prcp.business.esg.service.EsgExecutionService
+ * @see com.prcp.business.esg.controller.EsgBridgeController
  */
+@Deprecated
 @RestController
 @RequestMapping("/esg")
 @RequiredArgsConstructor
