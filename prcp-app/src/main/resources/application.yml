@@ -67,6 +67,14 @@ engine:
   callback-token:    ${ENGINE_CALLBACK_TOKEN:dev-engine-callback-token}         # 双向 Bearer Token
   timeout-sec:       ${ENGINE_TIMEOUT_SEC:60}                                   # 引擎接收 + 主服务等回调的总超时
 
+# ===== ESG 场景工厂（桥接 citideepalm HJM，不自研算法）=====
+esg:
+  repo:              ${ESG_REPO:/opt/citideepalm/repo}                            # citideepalm 仓库根目录
+  venv-python:       ${ESG_VENV_PY:/opt/citideepalm/venv/bin/python}             # 带 torch 的 venv python (不能用系统 python3)
+  bridge-script:     ${ESG_BRIDGE_SCRIPT:/opt/citideepalm/prcp_esg_bridge.py}     # 桥接脚本 (由 prcp-app 资源释放)
+  work-dir:          ${ESG_WORK_DIR:/opt/citideepalm/work/prcp-java}              # CSV / .pt 中间产物目录
+  generate-timeout-sec: ${ESG_GENERATE_TIMEOUT:600}                              # 引擎生成超时
+
 logging:
   level:
     root: INFO
