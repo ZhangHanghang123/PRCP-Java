@@ -46,6 +46,8 @@ public interface EsgCurvePointMapper extends BaseMapper<EsgCurvePoint> {
         "<script>",
         "SELECT id, curve_date AS curveDate, source,",
         "       theta0, theta1, theta2, theta3, lambda1, lambda2,",
+        "       curve_type AS curveType, tenor_months AS tenorMonths,",
+        "       spot_percent AS spotPercent, quote_convention AS quoteConvention,",
         "       description, created_at AS createdAt",
         "  FROM prcp_esg_curve_point",
         " WHERE is_deleted = 0",
@@ -85,14 +87,19 @@ public interface EsgCurvePointMapper extends BaseMapper<EsgCurvePoint> {
     /**
      * <p>数据源维度统计 (curve_sources 端点)</p>
      *
-     * @return 每源一行: source/cnt/minDate/maxDate
+     * <p>按 source + curve_type 分组 —— 同一源可能同时有两种口径
+     * (如 CNYBOND 既有 SPOT 点值也有 SVENSSON 参数), 前端需分别标注。</p>
+     *
+     * @return 每 (source, curve_type) 一行: source/curveType/cnt/minDate/maxDate
      */
-    @Select("SELECT source, COUNT(*) AS cnt, MIN(curve_date) AS minDate, MAX(curve_date) AS maxDate " +
-            "FROM prcp_esg_curve_point WHERE is_deleted = 0 GROUP BY source")
+    @Select("SELECT source, curve_type AS curveType, COUNT(*) AS cnt, "
+          + "MIN(curve_date) AS minDate, MAX(curve_date) AS maxDate "
+          + "FROM prcp_esg_curve_point WHERE is_deleted = 0 "
+          + "GROUP BY source, curve_type ORDER BY source")
     List<Map<String, Object>> groupBySource();
 
     /**
-     * <p>按 curve_date + source 查 (用于单日还原 / rates 端点)</p>
+     * <p>按 curve_date + source 查 SVENSSON 参数口径行 (用于单日还原 / rates 端点)</p>
      *
      * @param curveDate 曲线日期 yyyy-MM-dd
      * @param source    数据源 (可选, null 查所有)
@@ -100,17 +107,44 @@ public interface EsgCurvePointMapper extends BaseMapper<EsgCurvePoint> {
      */
     @Select({
         "<script>",
-        "SELECT id, curve_date AS curveDate, source,",
+        "SELECT id, curve_date AS curveDate, source, curve_type AS curveType,",
         "       theta0, theta1, theta2, theta3, lambda1, lambda2,",
         "       raw_data_json AS rawDataJson,",
         "       description, created_at AS createdAt",
         "  FROM prcp_esg_curve_point",
         " WHERE is_deleted = 0 AND curve_date = #{curveDate}",
+        "   AND curve_type = 'SVENSSON'",
         "   <if test='source != null'> AND source = #{source} </if>",
         "</script>"
     })
     List<Map<String, Object>> selectByDateAndSource(@Param("curveDate") String curveDate,
                                                      @Param("source") String source);
+
+    /**
+     * <p>按 curve_date + source 查 SPOT 点值口径行 (中债等真实即期曲线)</p>
+     *
+     * <p>SPOT 行没有 Svensson 参数, 只有 tenor_months + spot_percent,
+     * 用于直接展示各期限点的即期收益率 (不经参数还原)。</p>
+     *
+     * @param curveDate 曲线日期 yyyy-MM-dd
+     * @param source    数据源 (可选, null 查所有)
+     * @return 点值行列表, 按 tenor_months 升序
+     */
+    @Select({
+        "<script>",
+        "SELECT id, curve_date AS curveDate, source, curve_type AS curveType,",
+        "       tenor_months AS tenorMonths, spot_percent AS spotPercent,",
+        "       quote_convention AS quoteConvention,",
+        "       description, created_at AS createdAt",
+        "  FROM prcp_esg_curve_point",
+        " WHERE is_deleted = 0 AND curve_date = #{curveDate}",
+        "   AND curve_type = 'SPOT'",
+        "   <if test='source != null'> AND source = #{source} </if>",
+        " ORDER BY tenor_months",
+        "</script>"
+    })
+    List<Map<String, Object>> selectSpotByDateAndSource(@Param("curveDate") String curveDate,
+                                                         @Param("source") String source);
 
     /**
      * <p>upsert 单条曲线点 (ON DUPLICATE KEY UPDATE)</p>
