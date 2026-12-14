@@ -35,9 +35,6 @@ public class EsgCurvePoint {
     /** 报价口径声明 */
     private String quoteConvention;
 
-    @JsonAlias({"raw_data_json"})
-    private String rawDataJson;
-
     private String description;
 
     @JsonAlias({"is_deleted"})
