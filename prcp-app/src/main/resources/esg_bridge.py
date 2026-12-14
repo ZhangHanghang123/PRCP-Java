@@ -383,15 +383,21 @@ def cmd_export(a):
     # ⚠️ 单位对齐: .pt 里的 yields 是小数口径 (metadata.units=annual_decimal_yield),
     #    而引擎输入 CSV 契约是 spot_percent=百分比(不除 100)。导出统一 ×100 转百分数,
     #    与曲线库 spot_percent 口径一致, 便于业务人员直接与页面收益率对比。
+    #
+    # ⚠️ 体积: quote_convention 是**包级**元数据, 在 66 万行里逐行重复会占掉 ~77% 体积
+    #    (69 字符 × 666000 行 ≈ 46MB)。改为写到首行注释, 列只留 4 个必需字段 → 约 12MB。
+    #    pandas 读取用 pd.read_csv(path, comment='#') 跳过注释行。
     csv_path = outdir / (a.csv_name or "scenarios.csv")
     with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        f.write(f"# package_code={a.package_code or ''}; units=percent(spot_percent 为百分数); "
+                f"shape=scenarios x months x tenors; quote_convention={quote}\n")
         w = csv.writer(f)
-        w.writerow(["scenario", "month", "tenor_months", "spot_percent", "quote_convention"])
+        w.writerow(["scenario", "month", "tenor_months", "spot_percent"])
         for si in sc_idx:
             for mi in mo_idx:
                 row = arr[si, mi, :]
                 for ti in range(n_ten):
-                    w.writerow([si, mi, ti + 1, round(float(row[ti]) * 100.0, 6), quote])
+                    w.writerow([si, mi, ti + 1, round(float(row[ti]) * 100.0, 6)])
 
     # ---- NPZ: 完整数值包 ----
     # yields 保持引擎原值 (小数口径), 另存 units 说明
