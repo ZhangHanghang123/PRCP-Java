@@ -21,6 +21,10 @@ Java 后端不实现 HJM / PCA / .pt 解析, 全部委托本脚本执行 citidee
   analyze      --pt <path> [--curve-limit --month --scenario --tenors]
                 利率情景四视图分析 (曲线族 / 分位数带 / 期限结构 / 因子序列)
 
+  export       --pt <path> --out-dir <dir> [--package-code --scenarios --months]
+                情景包导出 → scenarios.csv (长表明细) + scenarios.npz (数值包)
+                --scenarios N 只导前 N 个情景 (0=全部); --months 0,6,12 只导指定月份
+
 所有子命令统一输出 JSON 到 stdout (单行), 错误以 {"error": "..."} 形式输出。
 执行时需用 citideepalm 的 venv python (含 torch / numpy / pandas)。
 """
@@ -334,6 +338,87 @@ def cmd_analyze(a):
 
 
 # ============================================================
+# ⑤ export —— 情景包导出 (CSV 明细 / NPZ 数值包)
+# ============================================================
+def cmd_export(a):
+    """把 market .pt 导出为业务可用的 CSV 明细与 NPZ 数值包
+
+    CSV 契约: scenario,month,tenor_months,spot_percent,quote_convention
+    NPZ 键: yields(情景×月×期限) / factors / scenario_ids / months /
+            tenors_months / package_code / quote_convention
+    """
+    import numpy as np
+    import torch
+    pt = Path(a.pt)
+    if not pt.exists():
+        fail(f".pt 不存在: {pt}")
+    outdir = Path(a.out_dir)
+    outdir.mkdir(parents=True, exist_ok=True)
+
+    pack = torch.load(str(pt), map_location="cpu", weights_only=False)
+    yields = pack.get("yields") if isinstance(pack, dict) else pack
+    arr = yields.numpy()                      # (n_scenarios, n_months, n_tenors)
+    esg = pack.get("esg", {}) if isinstance(pack, dict) else {}
+    factors = esg.get("factors") if isinstance(pack, dict) else None
+    n_sc, n_months, n_ten = arr.shape
+
+    # 可选: 只导前 N 个情景 (全量 CSV 可达数万行, 业务侧常只要单/少���情景)
+    limit = int(a.scenarios or 0)
+    sc_idx = list(range(n_sc)) if limit <= 0 else list(range(min(limit, n_sc)))
+
+    # 可选: 只导指定月份 (月份索引, 逗号分隔; 默认全部)
+    if a.months:
+        want = set()
+        for tok in str(a.months).split(","):
+            tok = tok.strip()
+            if tok:
+                want.add(max(0, min(int(tok), n_months - 1)))
+        mo_idx = sorted(want)
+    else:
+        mo_idx = list(range(n_months))
+
+    quote = a.quote or "UNCONFIRMED: quote percent / 100 treated as continuous spot"
+
+    # ---- CSV: 长表明细 ----
+    # ⚠️ 单位对齐: .pt 里的 yields 是小数口径 (metadata.units=annual_decimal_yield),
+    #    而引擎输入 CSV 契约是 spot_percent=百分比(不除 100)。导出统一 ×100 转百分数,
+    #    与曲线库 spot_percent 口径一致, 便于业务人员直接与页面收益率对比。
+    csv_path = outdir / (a.csv_name or "scenarios.csv")
+    with open(csv_path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["scenario", "month", "tenor_months", "spot_percent", "quote_convention"])
+        for si in sc_idx:
+            for mi in mo_idx:
+                row = arr[si, mi, :]
+                for ti in range(n_ten):
+                    w.writerow([si, mi, ti + 1, round(float(row[ti]) * 100.0, 6), quote])
+
+    # ---- NPZ: 完整数值包 ----
+    # yields 保持引擎原值 (小数口径), 另存 units 说明
+    npz_path = outdir / (a.npz_name or "scenarios.npz")
+    fac = (np.asarray(factors, dtype=np.float32) if factors is not None
+           else np.zeros((0, 0, 0), dtype=np.float32))
+    np.savez_compressed(
+        str(npz_path),
+        yields=arr.astype(np.float32),
+        yields_percent=(arr * 100.0).astype(np.float32),
+        factors=fac,
+        scenario_ids=np.array(sc_idx, dtype=np.int32),
+        months=np.array(mo_idx, dtype=np.int32),
+        tenors_months=np.arange(1, n_ten + 1, dtype=np.int32),
+        package_code=np.array([a.package_code or ""]),
+        quote_convention=np.array([quote]),
+        units=np.array(["annual_decimal_yield"]),
+    )
+    out({"ok": True,
+         "csv": str(csv_path), "npz": str(npz_path),
+         "csv_bytes": csv_path.stat().st_size, "npz_bytes": npz_path.stat().st_size,
+         "n_scenarios": len(sc_idx), "n_months": len(mo_idx), "n_tenors": n_ten,
+         "total_scenarios": n_sc, "total_months": n_months,
+         "csv_rows": len(sc_idx) * len(mo_idx) * n_ten})
+
+
+# ============================================================
 def main():
     ap = argparse.ArgumentParser(description="PRCP ESG 场景工厂 · Python 桥接")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -365,6 +450,17 @@ def main():
     p.add_argument("--scenario", type=int, default=0)
     p.add_argument("--quantile-tenors", default="")
     p.set_defaults(func=cmd_analyze)
+
+    p = sub.add_parser("export", help="情景包导出 (CSV 明细 / NPZ 数值包)")
+    p.add_argument("--pt", required=True)
+    p.add_argument("--out-dir", required=True)
+    p.add_argument("--package-code", default="")
+    p.add_argument("--scenarios", type=int, default=0, help="只导前 N 个情景, 0=全部")
+    p.add_argument("--months", default="", help="只导指定月份索引(逗号分隔), 空=全部")
+    p.add_argument("--csv-name", default="scenarios.csv")
+    p.add_argument("--npz-name", default="scenarios.npz")
+    p.add_argument("--quote", default="")
+    p.set_defaults(func=cmd_export)
 
     a = ap.parse_args()
     try:

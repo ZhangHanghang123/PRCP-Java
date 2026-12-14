@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -461,6 +462,58 @@ public class EsgBridgeService {
         }
         res.put("package_id", packageId);
         return R.ok(res);
+    }
+
+    /**
+     * <p>情景包导出 —— 生成 CSV 明细 与 NPZ 数值包</p>
+     *
+     * <p>委托 Python 桥接的 {@code export} 子命令: 读 market .pt → 落两个文件到临时目录。</p>
+     *
+     * @param packageId    情景包 ID
+     * @param scenarioLimit 只导前 N 个情景 (null/0 = 全部)
+     * @param months       只导指定月份索引 (逗号分隔, 空 = 全部)
+     * @return {csvPath, npzPath, csvBytes, npzBytes, nScenarios, nMonths, nTenors, csvRows, dir}
+     */
+    public Map<String, Object> exportScenarios(Long packageId, Integer scenarioLimit, String months) {
+        Map<String, Object> row;
+        try {
+            row = jdbc.queryForMap(
+                    "SELECT package_code AS packageCode, market_pt_path AS marketPtPath,"
+                  + " n_scenarios AS nScenarios FROM prcp_esg_bridge_package WHERE id = ?",
+                    packageId);
+        } catch (Exception e) {
+            throw new BizException(404, "情景包不存在: " + packageId);
+        }
+        String ptPath = row.get("marketPtPath") == null ? null : row.get("marketPtPath").toString();
+        if (ptPath == null || ptPath.isEmpty())
+            throw new BizException(400, "情景包缺少 market .pt 路径, 无法导出");
+        String pkgCode = row.get("packageCode") == null ? "" : row.get("packageCode").toString();
+
+        Path dir;
+        try {
+            dir = Files.createTempDirectory("prcp_esg_export_");
+        } catch (IOException e) {
+            throw new BizException(500, "创建临时目录失败: " + e.getMessage());
+        }
+
+        List<String> args = new ArrayList<>(List.of(
+                "export",
+                "--pt", ptPath,
+                "--out-dir", dir.toString(),
+                "--package-code", pkgCode));
+        if (scenarioLimit != null && scenarioLimit > 0)
+            args.addAll(List.of("--scenarios", String.valueOf(scenarioLimit)));
+        if (months != null && !months.trim().isEmpty())
+            args.addAll(List.of("--months", months.trim()));
+
+        Map<String, Object> res = runBridge(args.toArray(new String[0]));
+        if (res.containsKey("error"))
+            throw new BizException(500, "导出失败: " + res.get("error"));
+
+        Map<String, Object> out = new LinkedHashMap<>(res);
+        out.put("dir", dir.toString());
+        out.put("packageCode", pkgCode);
+        return out;
     }
 
     // ============================================================
