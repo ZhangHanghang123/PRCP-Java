@@ -29,7 +29,7 @@ import java.util.Map;
  * </ul>
  * </p>
  *
- * <p>REST 前缀: {@code /esg} (与 EsgRunController / EsgExecutionController 共用)</p>
+ * <p>REST 前缀: {@code /esg} (与 EsgCurveController 共用)</p>
  * <p>权限要求: 登录用户 (Bearer Token)</p>
  *
  * @author zhanghh
