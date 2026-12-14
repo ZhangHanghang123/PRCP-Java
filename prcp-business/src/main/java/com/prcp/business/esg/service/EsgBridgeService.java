@@ -79,7 +79,7 @@ public class EsgBridgeService {
     @Value("${esg.generate-timeout-sec:600}")
     private int generateTimeoutSec;
 
-    /** 数据源 → 曲线查询列 (CNYBOND 走 SPOT 点值, 其余走 Svensson 参数) */
+    /** 曲线查询口径 (仅 CNYBOND SPOT 点值) */
     private static final List<Integer> QUOTE_TENORS =
             List.of(1, 2, 3, 6, 9, 12, 24, 36, 60, 84, 120, 180, 240, 360, 480, 600);
 
@@ -232,14 +232,15 @@ public class EsgBridgeService {
     }
 
     /**
-     * <p>查曲线数据 (按数据源分两种口径)</p>
+     * <p>查曲线数据 (中债即期点值口径)</p>
      *
-     * <ul>
-     *   <li>CNYBOND — SPOT 点值口径, 行 = [curve_date, tenor_months, spot_percent]</li>
-     *   <li>其余 — Svensson 参数口径, 行 = [curve_date, theta0..theta3, lambda1, lambda2]</li>
-     * </ul>
+     * <p>曲线库只保留 CNYBOND 中债国债即期曲线 ({@code curve_type='SPOT'}),
+     * 行 = [curve_date, tenor_months, spot_percent]。</p>
      *
-     * @param source    数据源
+     * <p>⚠️ 原实现按数据源分 SVENSSON 参数口径 / SPOT 点值口径两条路径 ——
+     * 参数口径已随「只保留 CNYBOND」的数据清理下线。</p>
+     *
+     * @param source    数据源 (仅 CNYBOND)
      * @param startDate 起始日期 (可空)
      * @param endDate   结束日期 (可空)
      * @return 行列表
@@ -249,33 +250,10 @@ public class EsgBridgeService {
         StringBuilder sql = new StringBuilder();
         List<Object> params = new ArrayList<>();
 
-        if ("CNYBOND".equalsIgnoreCase(source)) {
-            sql.append("SELECT curve_date, tenor_months, spot_percent"
-                    + " FROM prcp_esg_curve_point"
-                    + " WHERE source = 'CNYBOND' AND curve_type = 'SPOT' AND is_deleted = 0");
-            if (startDate != null && !startDate.isEmpty()) {
-                sql.append(" AND curve_date >= ?");
-                params.add(startDate);
-            }
-            if (endDate != null && !endDate.isEmpty()) {
-                sql.append(" AND curve_date <= ?");
-                params.add(endDate);
-            }
-            sql.append(" ORDER BY curve_date, tenor_months");
-            for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
-                rows.add(List.of(
-                        r.get("curve_date") == null ? "" : r.get("curve_date").toString(),
-                        r.get("tenor_months") == null ? 0 : ((Number) r.get("tenor_months")).intValue(),
-                        r.get("spot_percent") == null ? 0d
-                                : Double.parseDouble(r.get("spot_percent").toString())));
-            }
-            return rows;
-        }
-
-        sql.append("SELECT curve_date, theta0, theta1, theta2, theta3, lambda1, lambda2"
+        sql.append("SELECT curve_date, tenor_months, spot_percent"
                 + " FROM prcp_esg_curve_point"
-                + " WHERE source = ? AND is_deleted = 0 AND curve_type = 'SVENSSON'");
-        params.add(source);
+                + " WHERE source = ? AND curve_type = 'SPOT' AND is_deleted = 0");
+        params.add(source == null || source.isEmpty() ? "CNYBOND" : source);
         if (startDate != null && !startDate.isEmpty()) {
             sql.append(" AND curve_date >= ?");
             params.add(startDate);
@@ -284,16 +262,13 @@ public class EsgBridgeService {
             sql.append(" AND curve_date <= ?");
             params.add(endDate);
         }
-        sql.append(" ORDER BY curve_date");
+        sql.append(" ORDER BY curve_date, tenor_months");
         for (Map<String, Object> r : jdbc.queryForList(sql.toString(), params.toArray())) {
             rows.add(List.of(
                     r.get("curve_date") == null ? "" : r.get("curve_date").toString(),
-                    r.get("theta0") == null ? 0d : Double.parseDouble(r.get("theta0").toString()),
-                    r.get("theta1") == null ? 0d : Double.parseDouble(r.get("theta1").toString()),
-                    r.get("theta2") == null ? 0d : Double.parseDouble(r.get("theta2").toString()),
-                    r.get("theta3") == null ? 0d : Double.parseDouble(r.get("theta3").toString()),
-                    r.get("lambda1") == null ? 0d : Double.parseDouble(r.get("lambda1").toString()),
-                    r.get("lambda2") == null ? 0d : Double.parseDouble(r.get("lambda2").toString())));
+                    r.get("tenor_months") == null ? 0 : ((Number) r.get("tenor_months")).intValue(),
+                    r.get("spot_percent") == null ? 0d
+                            : Double.parseDouble(r.get("spot_percent").toString())));
         }
         return rows;
     }

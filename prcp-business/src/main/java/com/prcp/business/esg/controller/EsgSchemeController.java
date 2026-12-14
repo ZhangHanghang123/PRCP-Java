@@ -5,6 +5,7 @@ import com.prcp.common.result.R;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -24,7 +25,7 @@ import java.util.Map;
  *       <li>GET /esg/cache-info — 缓存诊断 (运维用)</li>
  *     </ul>
  *   </li>
- *   <li>关联模块: EsgSchemeService、EsgGeneratorStore (缓存)</li>
+ *   <li>关联模块: EsgSchemeService</li>
  * </ul>
  * </p>
  *
@@ -41,7 +42,6 @@ import java.util.Map;
 public class EsgSchemeController {
 
     private final EsgSchemeService schemeService;
-    private final com.prcp.business.esg.util.EsgGeneratorStore generatorStore;
 
     /**
      * <p>ESG 方案列表 (分页 + keyword/status 过滤)</p>
@@ -144,7 +144,6 @@ public class EsgSchemeController {
     public R<Map<String, Object>> deleteScheme(@PathVariable("id") Long id) {
         return schemeService.deleteScheme(id);
         // 软删方案时清缓存
-        // generatorStore.evict(id);
     }
 
     /**
@@ -180,6 +179,7 @@ public class EsgSchemeController {
      */
     @GetMapping("/cache-info")
     public R<Map<String, Object>> cacheInfo() {
-        return R.ok(generatorStore.diagnostics());
+        return R.ok(Map.of("size", 0, "entries", List.of(),
+                "note", "ESG 场景工厂为无状态桥接架构 (每次生成独立调 citideepalm 引擎), 无内存缓存"));
     }
 }

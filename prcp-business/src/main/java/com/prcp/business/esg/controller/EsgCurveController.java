@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * <p>ESG Svensson 曲线 Controller (6 端点, 对齐 Python routers/esg.py curves 相关端点)</p>
+ * <p>ESG 曲线维护 Controller (4 端点, 对齐 Python routers/esg.py curves 相关端点)</p>
  *
  * <p>详细说明:
  * <ul>
- *   <li>业务背景: 维护 Svensson/NSS 利率曲线的输入/输出数据 (curve_date + source + Svensson 参数), 用于 ESG 模拟的贴现/复利计算</li>
- *   <li>核心端点: GET /esg/curves (列表)、GET /esg/curves/sources (数据源下拉)、GET /esg/curves/{date} (单日)、POST /esg/curves (upsert)、POST /esg/curves/bulk (批量)、POST /esg/curves/{date}/rates (Svensson 还原)</li>
+ *   <li>业务背景: 维护原始曲线值 —— 中债国债即期曲线 (curve_date + source + tenor_months + spot_percent), 是 ESG 情景生成的输入底座</li>
+ *   <li>核心端点: GET /esg/curves (列表)、GET /esg/curves/sources (数据源统计)、GET /esg/curves/{date} (单日点值)、POST /esg/curves/{date}/rates (按期限取点值)</li>
  *   <li>关联模块: EsgCurveService</li>
  * </ul>
  * </p>
@@ -79,7 +79,7 @@ public class EsgCurveController {
     }
 
     /**
-     * <p>单日曲线 (含 Svensson 6 参数 + 散点)</p>
+     * <p>单日曲线点值 (各期限即期收益率)</p>
      *
      * <pre>
      * GET /esg/curves/{curveDate}?source=ECB
@@ -100,53 +100,18 @@ public class EsgCurveController {
     }
 
     /**
-     * <p>upsert 单条曲线</p>
-     *
-     * <pre>
-     * POST /esg/curves
-     * Body: {curve_date, source, beta0, beta1, beta2, beta3, tau1, tau2, points}
-     *
-     * Response: R.ok(持久化结果)
-     * </pre>
-     *
-     * @param body 曲线数据
-     * @return R.ok(upsert 结果)
-     */
-    @PostMapping
-    public R<Map<String, Object>> upsertCurve(@RequestBody Map<String, Object> body) {
-        return curveService.upsertCurve(body);
-    }
-
-    /**
-     * <p>批量 upsert 曲线</p>
-     *
-     * <pre>
-     * POST /esg/curves/bulk
-     * Body: {points: [{curve_date, source, beta0..3, tau1, tau2}, ...]}
-     *
-     * Response: R.ok({imported: N, failed: M})
-     * </pre>
-     *
-     * @param body 含 points 列表
-     * @return R.ok(批量 upsert 结果)
-     */
-    @PostMapping("/bulk")
-    public R<Map<String, Object>> bulkUpsert(@RequestBody Map<String, Object> body) {
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> points = (List<Map<String, Object>>) body.get("points");
-        return curveService.bulkUpsert(points);
-    }
-
-    /**
-     * <p>单日还原利率 (Svensson 公式按期限还原利率点)</p>
+     * <p>按期限数组取某日的即期点值 (中债曲线, SPOT 口径)</p>
      *
      * <pre>
      * POST /esg/curves/{curveDate}/rates
      * Path:  curveDate (yyyy-MM-dd, required) - 曲线日期
-     * Body: {terms: [0.25, 0.5, 1, 2, 5, 10, 30]}
+     * Body: {tenors: [1, 3, 6, 12, 24, 60, 120, 360], source?: "CNYBOND"}
      *
-     * Response: R.ok({rates: [{term, rate}, ...]})
+     * Response: R.ok({items: [{curveType, tenorsMonths, ratesPct, ratesDecimal, pointRows}]})
      * </pre>
+     *
+     * <p>不做模型参数还原、不外推 —— 请求期限不在点值表内则该位为 null,
+     * 并在 missingTenors 中列出。</p>
      *
      * @param curveDate 曲线日期 yyyy-MM-dd
      * @param body      含 terms 期限列表

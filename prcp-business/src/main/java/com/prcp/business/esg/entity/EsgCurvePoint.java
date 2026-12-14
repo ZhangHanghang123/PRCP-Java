@@ -11,7 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * Svensson 6 参数曲线（曲线日 + 数据源维度）
+ * 原始曲线值（中债国债即期曲线，曲线日 + 数据源 + 期限维度）
  * 对齐 Python prcp_esg_curve_point 表
  */
 @Data
@@ -24,15 +24,16 @@ public class EsgCurvePoint {
     @JsonAlias({"curve_date"})
     private LocalDate curveDate;
 
-    private String source;       // ECB / FRB / CUSTOM / BANK
+    private String source;       // CNYBOND (中债国债即期曲线)
 
-    private BigDecimal theta0;
-    private BigDecimal theta1;
-    private BigDecimal theta2;
-    private BigDecimal theta3;
-
-    private BigDecimal lambda1;
-    private BigDecimal lambda2;
+    /** 曲线口径: SPOT=即期点值 */
+    private String curveType;
+    /** 期限(月), SPOT 口径有效 */
+    private Integer tenorMonths;
+    /** 即期收益率(%), SPOT 口径有效 */
+    private BigDecimal spotPercent;
+    /** 报价口径声明 */
+    private String quoteConvention;
 
     @JsonAlias({"raw_data_json"})
     private String rawDataJson;
