@@ -12,8 +12,11 @@ Java 后端不实现 HJM / PCA / .pt 解析, 全部委托本脚本执行 citidee
                 (CNYBOND 取 SPOT 点值; 其余 source 由 Svensson 参数还原)
 
   generate     --csv <path> --scenarios --seed --out <dir> [--initial-date]
+                [--horizon-months N]
                 调 citideepalm esg/scripts/generate_prcp_training_scenarios.py
                 生成 market .pt, 返回 manifest + 探针结果
+                --horizon-months N  月步数 (0=引擎默认 36); 引擎只从 config 读,
+                非默认值会写临时 config 并用 --config 传入
 
   probe        --pt <path>
                 解析 market .pt → JSON (shape / metadata / 抽检指标 / PCA)
@@ -178,6 +181,24 @@ def cmd_generate(a):
     if a.initial_date:
         cmd += ["--initial-date", a.initial_date]
 
+    # 月步数 (horizon_months): 引擎从 config 读, 非默认值需写临时 config 再用 --config 传入
+    # —— 引擎脚本的 --config 是唯一能改 horizon 的入口 (命令行没有 --horizon-months)
+    horizon_used = None
+    if a.horizon_months:
+        base_cfg = REPO / "esg" / "config" / "scenarios.json"
+        if not base_cfg.exists():
+            fail(f"引擎默认 config 不存在: {base_cfg}")
+        cfg = json.loads(base_cfg.read_text(encoding="utf-8"))
+        horizon_used = int(a.horizon_months)
+        cfg["horizon_months"] = horizon_used
+        cfg["scenario_count"] = int(a.scenarios)
+        cfg["seed"] = int(a.seed)
+        if a.initial_date:
+            cfg["initial_date"] = a.initial_date
+        tmp_cfg = out_dir / "scenarios_config.json"
+        tmp_cfg.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        cmd += ["--config", str(tmp_cfg)]
+
     t0 = time.time()
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True,
@@ -204,6 +225,8 @@ def cmd_generate(a):
 
     out({"ok": True, "pt_path": str(pt_path), "output_dir": str(out_dir),
          "manifest": manifest, "duration_ms": dur,
+         "horizon_months": horizon_used if horizon_used is not None
+         else manifest.get("horizon_months"),
          "cmd": " ".join(cmd), "info": info})
 
 
@@ -442,6 +465,8 @@ def main():
     p.add_argument("--scenarios", type=int, default=50)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--initial-date", default="")
+    p.add_argument("--horizon-months", type=int, default=0,
+                   help="月步数 (0=用引擎 config 默认值 36); 非默认需写临时 config")
     p.add_argument("--timeout", type=int, default=600)
     p.set_defaults(func=cmd_generate)
 

@@ -111,6 +111,26 @@ public class EsgBridgeService {
                 : ((Number) body.get("n_scenarios")).intValue();
         int seed = body.get("seed") == null ? 42 : ((Number) body.get("seed")).intValue();
         String initialDate = str(body.get("initial_date"));
+        Integer horizonMonths = body.get("horizon_months") == null ? null
+                : ((Number) body.get("horizon_months")).intValue();
+
+        // 套用方案: 请求未显式给定的参数, 从方案带出 (让方案参数真正生效)
+        // —— 优先级: 请求体 > 方案字段
+        if (schemeId != null) {
+            Map<String, Object> sc = loadSchemeDefaults(schemeId);
+            if (sc != null) {
+                if (startDate == null || startDate.isEmpty())
+                    startDate = str(sc.get("startDate"));
+                if (endDate == null || endDate.isEmpty())
+                    endDate = str(sc.get("endDate"));
+                if (body.get("n_scenarios") == null && sc.get("nScenarios") != null)
+                    nScenarios = ((Number) sc.get("nScenarios")).intValue();
+                if (body.get("seed") == null && sc.get("seed") != null)
+                    seed = ((Number) sc.get("seed")).intValue();
+                if (horizonMonths == null && sc.get("nSteps") != null)
+                    horizonMonths = ((Number) sc.get("nSteps")).intValue();
+            }
+        }
 
         try {
             Files.createDirectories(Paths.get(workDir));
@@ -158,6 +178,10 @@ public class EsgBridgeService {
         if (initialDate != null && !initialDate.isEmpty()) {
             genArgs.add("--initial-date");
             genArgs.add(initialDate);
+        }
+        if (horizonMonths != null && horizonMonths > 0) {
+            genArgs.add("--horizon-months");
+            genArgs.add(String.valueOf(horizonMonths));
         }
         Map<String, Object> genRes = runBridge(genArgs.toArray(new String[0]));
         if (genRes.get("error") != null) {
@@ -229,6 +253,16 @@ public class EsgBridgeService {
         resp.put("duration_ms", durationMs);
         resp.put("pca_rows", pcaRows);
         resp.put("metadata", metadata);
+        // 本次实际生效的参数 (可能来自方案带出), 供前端展示与核对
+        resp.put("n_scenarios", nScenarios);
+        resp.put("seed", seed);
+        resp.put("horizon_months", horizonMonths != null && horizonMonths > 0
+                ? horizonMonths
+                : (metadata.get("horizon_months") == null ? null
+                        : ((Number) metadata.get("horizon_months")).intValue()));
+        resp.put("start_date", startDate);
+        resp.put("end_date", endDate);
+        resp.put("scheme_id", schemeId);
         return R.ok(resp);
     }
 
@@ -462,6 +496,29 @@ public class EsgBridgeService {
         }
         res.put("package_id", packageId);
         return R.ok(res);
+    }
+
+    /**
+     * <p>读取方案的可执行参数 (供「套用方案」带出)</p>
+     *
+     * <p>只取真正参与生成的字段: 标定区间 / 情景数 / 随机种子 / 月步数。
+     * 不取 n_factors —— 引擎 HJM 因子数硬编码为 5, 方案里改它不生效。</p>
+     *
+     * @param schemeId 方案 ID
+     * @return {startDate, endDate, nScenarios, seed, nSteps} 或 null (方案不存在)
+     */
+    private Map<String, Object> loadSchemeDefaults(Long schemeId) {
+        try {
+            return jdbc.queryForMap(
+                    "SELECT start_date AS startDate, end_date AS endDate,"
+                  + " n_scenarios AS nScenarios, seed, n_steps AS nSteps"
+                  + " FROM prcp_esg_scheme WHERE id = ? AND is_deleted = 0",
+                    schemeId);
+        } catch (Exception e) {
+            log.warn("[EsgBridgeService] 方案 {} 参数读取失败, 按无方案处理: {}",
+                    schemeId, e.getMessage());
+            return null;
+        }
     }
 
     /**
