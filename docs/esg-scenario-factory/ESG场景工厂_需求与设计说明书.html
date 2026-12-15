@@ -351,7 +351,7 @@ python /opt/citideepalm/prcp_esg_bridge.py generate \
     <tr><td>POST</td><td><code>/esg/curves/{curveDate}/rates</code></td><td>曲线维护</td><td>按期限数组取即期点值（不外推）</td></tr>
     <tr><td>POST</td><td><code>/esg-bridge/generate</code></td><td>情景生成</td><td>触发引擎生成情景包</td></tr>
     <tr><td>GET</td><td><code>/esg-bridge/packages</code></td><td>情景生成</td><td>情景包列表</td></tr>
-    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}</code></td><td>情景生成</td><td>包详情（含 metadata 口径声明）</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}</code></td><td>情景生成</td><td>包详情（含 metadata 口径声明）—— 端点保留，页面暂无入口</td></tr>
     <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/pca</code></td><td>结果分析</td><td>PCA 因子（载荷 + 中心路径）</td></tr>
     <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/scenarios</code></td><td>结果分析</td><td>利率情景四视图数据</td></tr>
     <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/download</code></td><td>情景生成</td><td>下载 CSV / NPZ</td></tr>
@@ -543,8 +543,8 @@ python /opt/citideepalm/prcp_esg_bridge.py generate \
     <tr><th style="width:150px">功能项</th><th style="width:250px">API</th><th>数据来源</th></tr>
     <tr><td>包列表</td><td><code>GET /esg-bridge/packages</code></td>
       <td><code>prcp_esg_bridge_package</code>，按 id 倒序。展示包编码 / 情景数 / 月步数 / seed / 状态 / 耗时</td></tr>
-    <tr><td>包详情</td><td><code>GET /esg-bridge/packages/{id}</code></td>
-      <td>同上 + <code>metadata_json</code> 全量（含口径声明）</td></tr>
+    <tr><td>包详情 <span class="pill p-n">端点保留</span></td><td><code>GET /esg-bridge/packages/{id}</code></td>
+      <td>同上 + <code>metadata_json</code> 全量（含口径声明）。<b>页面暂无入口</b>，可经 API 直接查询</td></tr>
     <tr><td><b>下载 CSV</b></td><td><code>GET .../download?format=csv</code><br><code>&amp;scenarios=N</code> <code>&amp;months=0,6,12</code></td>
       <td>读 <b>.pt</b> → 桥接 <code>export</code> 子命令 → 长表明细。<br>
       列：<code>scenario, month, tenor_months, spot_percent</code>，首行注释携带包编码与口径。<br>
@@ -555,7 +555,21 @@ python /opt/citideepalm/prcp_esg_bridge.py generate \
       <code>package_code</code> / <code>quote_convention</code> / <code>units</code></td></tr>
   </table>
 
-  <h4>7.4 数据来源链路</h4>
+  <h4>7.4 情景包列表操作列</h4>
+  <table>
+    <tr><th style="width:130px">按钮</th><th style="width:250px">行为</th><th>说明</th></tr>
+    <tr><td><b>结果分析</b></td><td>切换到「📊 结果分析」并加载该包</td>
+      <td>等价于选中包后直接进入分析视图</td></tr>
+    <tr><td><b>情景下载</b> ▾</td><td>下拉菜单：导出 CSV 明细 / 导出 NPZ 数值包 / 仅第 1 个情景（CSV）</td>
+      <td>全量 CSV 为 66 万行 ≈ 12.7MB，导出需十余秒；下载请求不受前端 30s 通用超时限制</td></tr>
+  </table>
+  <div class="note">
+    <b>已移除的按钮：</b>「详情」按钮（<code>pkgDetailDialog</code>）原先无对应弹窗模板，
+    属未完成的功能，已删除。<code>GET /esg-bridge/packages/{id}</code> 端点<b>保留</b>，
+    可经 API 查询包详情与 metadata 口径声明。
+  </div>
+
+  <h4>7.5 数据来源链路</h4>
   <div class="chain">
     <div class="row">
       <div class="bx"><div class="t">① 读取</div><div class="d">prcp_esg_curve_point（标定区间点值）</div></div>
@@ -620,8 +634,9 @@ python /opt/citideepalm/prcp_esg_bridge.py generate \
     两版 <code>/scenarios</code> 返回结构一致；后续若要恢复该图，只需改前端。
   </div>
 
-  <h4>8.3 包详情与口径声明</h4>
-  <p>包详情弹窗展示 <code>metadata_json</code> 全量，关键字段：</p>
+  <h4>8.3 口径声明（metadata）</h4>
+  <p>每个情景包的 <code>metadata_json</code> 字段携带引擎的口径声明，关键字段如下。
+     该字段经 <code>GET /esg-bridge/packages/{id}</code> 获取（页面暂无入口，可经 API 直接查询）：</p>
   <table>
     <tr><th style="width:210px">metadata 键</th><th>值 / 含义</th></tr>
     <tr><td><code>production_approved</code></td><td><code>false</code> —— 未通过生产口径审批</td></tr>
@@ -807,8 +822,8 @@ python /opt/citideepalm/prcp_esg_bridge.py generate \
       <td>引擎 <b>manifest.json</b> + <b>.pt 探针</b>；<code>PCA 行数</code> = 写入 <code>prcp_esg_bridge_pca</code> 的行数</td></tr>
     <tr><td>情景包列表</td><td><code>GET /esg-bridge/packages</code></td>
       <td><code>prcp_esg_bridge_package</code>：code / n_scenarios / horizon / seed / status / duration</td></tr>
-    <tr><td>包详情（口径声明）</td><td><code>GET /esg-bridge/packages/{id}</code></td>
-      <td>同表 <code>metadata_json</code> 字段</td></tr>
+    <tr><td>包详情（口径声明）<span class="pill p-n">端点保留</span></td><td><code>GET /esg-bridge/packages/{id}</code></td>
+      <td>同表 <code>metadata_json</code> 字段（页面暂无入口）</td></tr>
     <tr><td>CSV / NPZ 下载</td><td><code>GET .../{id}/download</code></td>
       <td>读 <code>market_pt_path</code> 指向的 <b>.pt</b> → 桥接 <code>export</code> → 落 CSV/NPZ → 流式返回</td></tr>
 
