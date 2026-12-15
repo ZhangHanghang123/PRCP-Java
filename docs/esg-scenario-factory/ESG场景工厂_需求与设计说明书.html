@@ -1,0 +1,1080 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ESG 场景工厂 · 需求与设计说明书（Java 版）</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --ink:#1f2329; --ink2:#4e5969; --ink3:#8f959e;
+  --line:#e5e6eb; --blue:#0B6FF2; --blue-l:#e8f1ff; --green:#00a870; --green-l:#e6f7f0;
+  --orange:#F6903D; --orange-l:#fff3e8; --red:#f54a45; --red-l:#ffeceb;
+  --purple:#7b5cfa; --purple-l:#f1edff; --teal:#0fbfb3; --teal-l:#e5f9f8;
+  --mono:'Cascadia Code','JetBrains Mono',Consolas,'Courier New',monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;
+  background:var(--bg);color:var(--ink);line-height:1.7;font-size:14px;-webkit-font-smoothing:antialiased}
+.layout{display:flex;min-height:100vh}
+aside{width:250px;flex-shrink:0;background:var(--card);border-right:1px solid var(--line);
+  position:sticky;top:0;height:100vh;overflow-y:auto;padding:22px 0}
+aside .brand{padding:0 20px 18px;border-bottom:1px solid var(--line);margin-bottom:14px}
+aside .brand h1{font-size:15px;font-weight:700;letter-spacing:.3px}
+aside .brand p{font-size:11px;color:var(--ink3);margin-top:4px;font-family:var(--mono)}
+aside a{display:block;padding:7px 20px;color:var(--ink2);text-decoration:none;font-size:13px;
+  border-left:3px solid transparent;transition:.15s}
+aside a:hover{background:var(--bg);color:var(--blue)}
+aside a.sub{padding-left:36px;font-size:12.5px;color:var(--ink3)}
+aside a.on{color:var(--blue);border-left-color:var(--blue);background:var(--blue-l);font-weight:600}
+aside .grp{padding:14px 20px 5px;font-size:11px;color:var(--ink3);text-transform:uppercase;letter-spacing:.8px;font-weight:700}
+main{flex:1;max-width:1180px;margin:0 auto;padding:30px 40px 90px}
+header.hero{background:linear-gradient(135deg,#0B6FF2 0%,#7b5cfa 100%);color:#fff;border-radius:12px;
+  padding:34px 38px;margin-bottom:26px;box-shadow:0 6px 22px rgba(11,111,242,.18)}
+header.hero h2{font-size:25px;font-weight:700;letter-spacing:.5px}
+header.hero p{opacity:.94;margin-top:9px;font-size:14px;max-width:800px}
+header.hero .meta{display:flex;gap:26px;flex-wrap:wrap;margin-top:20px;font-size:12.5px;opacity:.95}
+header.hero .meta b{display:block;font-size:17px;font-weight:700;margin-bottom:1px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:26px 30px;margin-bottom:20px}
+section>h3{font-size:17px;font-weight:700;margin-bottom:6px;display:flex;align-items:center;gap:9px}
+section>h3::before{content:'';width:4px;height:17px;background:var(--blue);border-radius:2px}
+section>.lead{color:var(--ink2);margin-bottom:18px;font-size:13.5px}
+h4{font-size:14.5px;font-weight:700;margin:22px 0 10px;padding-bottom:7px;border-bottom:1px dashed var(--line)}
+h4:first-of-type{margin-top:6px}
+p{margin-bottom:11px;color:var(--ink2)}
+p strong,li strong{color:var(--ink)}
+table{width:100%;border-collapse:collapse;margin:12px 0 18px;font-size:13px}
+th{background:var(--bg);text-align:left;padding:9px 11px;font-weight:600;color:var(--ink);
+  border:1px solid var(--line);white-space:nowrap}
+td{padding:8px 11px;border:1px solid var(--line);color:var(--ink2);vertical-align:top}
+tbody tr:nth-child(even){background:#fafbfc}
+code{font-family:var(--mono);font-size:12.2px;background:var(--blue-l);color:#0a4fa8;
+  padding:1.5px 6px;border-radius:4px}
+pre{background:#1f2329;color:#e6e8eb;padding:15px 18px;border-radius:8px;overflow-x:auto;
+  font-family:var(--mono);font-size:12.2px;line-height:1.65;margin:12px 0 18px}
+pre .c{color:#8f959e}pre .k{color:#7b5cfa}pre .s{color:#7ee787}pre .f{color:#79c0ff}
+.note{border-left:3px solid var(--blue);background:var(--blue-l);padding:12px 16px;border-radius:0 7px 7px 0;
+  margin:13px 0;font-size:13px;color:var(--ink2)}
+.note.warn{border-left-color:var(--orange);background:var(--orange-l)}
+.note.danger{border-left-color:var(--red);background:var(--red-l)}
+.note.ok{border-left-color:var(--green);background:var(--green-l)}
+.note b{color:var(--ink)}
+.pill{display:inline-block;padding:2px 9px;border-radius:11px;font-size:11.5px;font-weight:600;
+  white-space:nowrap;line-height:1.7}
+.p-b{background:var(--blue-l);color:var(--blue)}
+.p-g{background:var(--green-l);color:var(--green)}
+.p-o{background:var(--orange-l);color:var(--orange)}
+.p-r{background:var(--red-l);color:var(--red)}
+.p-p{background:var(--purple-l);color:var(--purple)}
+.p-t{background:var(--teal-l);color:var(--teal)}
+.p-n{background:#f2f3f5;color:var(--ink3)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.card{border:1px solid var(--line);border-radius:9px;padding:15px 17px;background:#fcfcfd}
+.card h5{font-size:13.5px;font-weight:700;margin-bottom:7px;color:var(--ink)}
+.card p{font-size:12.5px;margin-bottom:0}
+.kpi{text-align:center;padding:16px 10px;border:1px solid var(--line);border-radius:9px;background:#fcfcfd}
+.kpi b{display:block;font-size:23px;font-weight:700;color:var(--blue);line-height:1.25}
+.kpi span{font-size:11.5px;color:var(--ink3)}
+.flow{background:#fcfcfd;border:1px solid var(--line);border-radius:9px;padding:18px;margin:14px 0}
+.step{display:flex;gap:13px;padding:11px 0;border-bottom:1px dashed var(--line)}
+.step:last-child{border-bottom:none}
+.step .no{flex-shrink:0;width:25px;height:25px;border-radius:50%;background:var(--blue);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:700}
+.step .no.g{background:var(--green)}.step .no.o{background:var(--orange)}.step .no.p{background:var(--purple)}
+.step .bd{flex:1}
+.step .bd b{font-size:13.5px;color:var(--ink);display:block;margin-bottom:2px}
+.step .bd p{font-size:12.5px;margin:0}
+.chain{background:#fcfcfd;border:1px solid var(--line);border-radius:9px;padding:16px;margin:12px 0}
+.chain .row{display:flex;align-items:stretch;gap:9px;flex-wrap:wrap;font-size:12px}
+.chain .bx{background:#fff;border:1px solid var(--line);border-radius:7px;padding:8px 12px;flex:1;min-width:130px}
+.chain .bx .t{font-weight:700;color:var(--ink);font-size:12.5px;margin-bottom:2px}
+.chain .bx .d{color:var(--ink3);font-family:var(--mono);font-size:11px;word-break:break-all}
+.chain .ar{align-self:center;color:var(--ink3);font-size:15px;flex-shrink:0}
+.src{font-family:var(--mono);font-size:11.5px;color:var(--ink2);background:#f2f3f5;padding:1px 6px;border-radius:3px}
+.toc-inline{background:var(--bg);border-radius:8px;padding:13px 17px;margin-bottom:20px;
+  display:flex;gap:8px;flex-wrap:wrap;font-size:12.5px}
+.toc-inline a{background:#fff;border:1px solid var(--line);border-radius:15px;padding:4px 13px;
+  color:var(--ink2);text-decoration:none}
+.toc-inline a:hover{border-color:var(--blue);color:var(--blue)}
+footer{text-align:center;color:var(--ink3);font-size:12px;padding:26px 0}
+ul,ol{margin:8px 0 14px 21px;color:var(--ink2)}
+li{margin-bottom:5px}
+@media(max-width:960px){aside{display:none}.grid2,.grid3,.grid4{grid-template-columns:1fr}main{padding:18px}}
+@media print{aside{display:none}body{background:#fff}section{break-inside:avoid;box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="layout">
+<aside>
+  <div class="brand">
+    <h1>ESG 场景工厂</h1>
+    <p>需求与设计说明书 · Java 版</p>
+  </div>
+  <div class="grp">一 总体</div>
+  <a href="#s1">1. 文档说明</a>
+  <a href="#s2">2. 系统定位与边界</a>
+  <a href="#s3">3. 业务流程</a>
+  <div class="grp">二 模块</div>
+  <a href="#s4">4. 模块总览</a>
+  <a href="#s5">5. 方案管理</a>
+  <a href="#s6">6. 曲线维护</a>
+  <a href="#s7">7. 情景生成</a>
+  <a href="#s8">8. 结果分析</a>
+  <div class="grp">三 数据</div>
+  <a href="#s9">9. 数据模型总览</a>
+  <a href="#s10">10. 表结构明细</a>
+  <a href="#s11">11. 数据来源链路</a>
+  <a href="#s12">12. 数据量与口径</a>
+  <div class="grp">四 交付</div>
+  <a href="#s13">13. 部署与配置</a>
+  <a href="#s14">14. SQL 脚本说明</a>
+  <a href="#s15">15. 口径声明与风险</a>
+</aside>
+
+<main>
+<header class="hero">
+  <h2>ESG 场景工厂 · 需求与设计说明书</h2>
+  <p>基于 citideepalm HJM 引擎的利率情景生成平台。以中债国债即期曲线为唯一输入，
+     经 PCA 因子分解与 HJM 建模生成多情景利率路径，为资产负债管理提供可解释、
+     可追溯、可下载的情景分析能力。</p>
+  <div class="meta">
+    <div><b>4</b>功能模块</div>
+    <div><b>5</b>数据表</div>
+    <div><b>17</b>API 端点</div>
+    <div><b>75,459</b>曲线点值</div>
+    <div><b>4</b>分析视图</div>
+  </div>
+</header>
+
+<div class="toc-inline">
+  <a href="#s3">业务流程</a><a href="#s4">模块总览</a><a href="#s9">数据模型</a>
+  <a href="#s11">数据来源链路</a><a href="#s10">表结构</a><a href="#s14">SQL 脚本</a>
+  <a href="#s15">口径声明</a>
+</div>
+
+<!-- ==================== 1 ==================== -->
+<section id="s1">
+  <h3>1. 文档说明</h3>
+  <p class="lead">本文档描述 ESG 场景工厂（Java 版）的需求与设计实现，覆盖业务流程、模块功能、
+     数据模型与数据来源链路。文中所有表结构、字段、行数均取自生产库实际状态，
+     不含推测内容。</p>
+
+  <table>
+    <tr><th style="width:130px">文档版本</th><td>v1.0 · 2026-12-15</td></tr>
+    <tr><th>对应代码版本</th><td><code>PRCP-Java 3c53dd0</code> / <code>prcp-vue c0f0818</code></td></tr>
+    <tr><th>对应数据库</th><td><code>prcp_db</code> @ 43.143.253.186（MySQL 8.0）</td></tr>
+    <tr><th>适用端点</th><td><code>https://wxfzhh.online/prcp-java/</code></td></tr>
+    <tr><th>技术栈</th><td>Spring Boot 2.7.18 + MyBatis-Plus 3.5.5 + JDK 17 ／ Vue3 + Element-Plus + Vite + ECharts</td></tr>
+    <tr><th>计算引擎</th><td>citideepalm（HJM + PCA），Python venv <code>/opt/citideepalm/venv</code></td></tr>
+    <tr><th>阅读对象</th><td>产品经理（业务口径）、开发工程师（表与接口）、实施运维（部署与 SQL）</td></tr>
+  </table>
+
+  <div class="note warn">
+    <b>口径前提：</b>本系统输出为<b>研究用途</b>情景，不是生产报价。引擎包 metadata 固定携带
+    <code>production_approved=false</code> / <code>real_bank_accepted=false</code> /
+    <code>quote_convention=UNCONFIRMED</code>。对外汇报必须保留该声明。
+  </div>
+</section>
+
+<!-- ==================== 2 ==================== -->
+<section id="s2">
+  <h3>2. 系统定位与边界</h3>
+  <p class="lead">明确「做什么」与「不做什么」，避免范围蔓延与口径误读。</p>
+
+  <div class="grid2">
+    <div class="card">
+      <h5>✓ 系统承担</h5>
+      <ul style="margin-left:17px">
+        <li>中债国债即期曲线的<b>点值管理</b>与历史查询</li>
+        <li>情景生成参数的<b>方案化沉淀</b>与复用</li>
+        <li>调用 HJM 引擎生成多情景利率路径</li>
+        <li>结果的多视图可视化 + 业务化解读说明</li>
+        <li>情景数据导出（CSV 明细 / NPZ 数值包）</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h5>✗ 系统不承担</h5>
+      <ul style="margin-left:17px">
+        <li>不做 Svensson 参数拟合（已下线，见 §12 演进）</li>
+        <li>不做自研 HJM / PCA 算法实现（全部委托引擎）</li>
+        <li>不做资产负债账本联动与指标推导</li>
+        <li>不产出监管报送口径的利率情景</li>
+        <li>不管理曲线数据的采集（由外部 ETL 灌入）</li>
+      </ul>
+    </div>
+  </div>
+
+  <h4>2.1 核心价值主张</h4>
+  <table>
+    <tr><th style="width:110px">价值点</th><th>实现方式</th><th style="width:210px">业务收益</th></tr>
+    <tr><td><b>口径真实</b></td><td>曲线库只存中债即期曲线<b>真实点值</b>，不做参数还原后再还原的往返</td>
+        <td>避免参数拟合误差传导，收益率可直接引用</td></tr>
+    <tr><td><b>可解释</b></td><td>把曲线波动分解为水平/斜率/曲度 3 个正交因子</td>
+        <td>情景能讲成业务语言，而非黑盒数字</td></tr>
+    <tr><td><b>可追溯</b></td><td>每条曲线点值记录来源文件路径与 SHA-256 指纹</td>
+        <td>数据可审计、可复现</td></tr>
+    <tr><td><b>可复用</b></td><td>方案沉淀生成参数，选中即带出全部参数</td>
+        <td>「设一次、反复用」，避免每次手填</td></tr>
+    <tr><td><b>可带走</b></td><td>CSV 明细 + NPZ 数值包双格式导出</td>
+        <td>接入行内 Excel 建模或 Python 分析流程</td></tr>
+  </table>
+</section>
+
+<!-- ==================== 3 ==================== -->
+<section id="s3">
+  <h3>3. 业务流程</h3>
+  <p class="lead">从「有曲线」到「拿到可解读情景」的完整链路，含人工介入点与系统自动环节。</p>
+
+  <h4>3.1 端到端主流程</h4>
+  <div class="flow">
+    <div class="step"><div class="no g">1</div><div class="bd">
+      <b>曲线数据就位（离线 / ETL）</b>
+      <p>外部采集程序将中债国债即期收益率曲线按（曲线日 × 期限）写入 <code>prcp_esg_curve_point</code>，
+         同时记录来源文件路径与 SHA-256 指纹。本模块不负责采集，只负责管理与查询。</p>
+    </div></div>
+    <div class="step"><div class="no g">2</div><div class="bd">
+      <b>参数方案化（人工 · 方案管理）</b>
+      <p>业务人员在「📋 方案管理」定义标定区间、情景数、月步数、随机种子。
+         这是一份<b>可复用的参数模板</b>，随包留痕、可被引用。</p>
+    </div></div>
+    <div class="step"><div class="no g">3</div><div class="bd">
+      <b>曲线核对（人工 · 曲线维护）</b>
+      <p>在「📈 曲线维护」确认目标区间曲线完整、量级正常（点值清单 + 分源统计 + 按期限取点值）。</p>
+    </div></div>
+    <div class="step"><div class="no">4</div><div class="bd">
+      <b>触发生成（人工 · 情景生成）</b>
+      <p>在「🎬 情景生成」选「套用方案」自动带出参数（可微调），点击「生成情景包」。</p>
+    </div></div>
+    <div class="step"><div class="no">5</div><div class="bd">
+      <b>① 取曲线 → 导出引擎输入 CSV（系统自动）</b>
+      <p>Java 按标定区间从 <code>prcp_esg_curve_point</code> 取点值 → 写临时 JSON →
+         调桥接脚本 <code>export-csv</code> 落成 <code>date,tenor_months,spot_percent</code> 三列 CSV。</p>
+    </div></div>
+    <div class="step"><div class="no">6</div><div class="bd">
+      <b>② 调引擎生成 market .pt（系统自动 · 外部进程）</b>
+      <p>桥接脚本调 citideepalm 的 <code>generate_prcp_training_scenarios.py</code>：
+         PCA 分解 → HJM 校准 → 随机游走生成情景路径 → 落 <code>hjm_5f_{月}m_{情景}.pt</code>。
+         月步数非默认值时，脚本会写一份临时 config 并用 <code>--config</code> 传入。</p>
+    </div></div>
+    <div class="step"><div class="no">7</div><div class="bd">
+      <b>③ 落库（系统自动）</b>
+      <p>解析 manifest 与 .pt，把包元信息写入 <code>prcp_esg_bridge_package</code>，
+         把 PCA 因子（3 因子 × 180 期限）写入 <code>prcp_esg_bridge_pca</code>。</p>
+    </div></div>
+    <div class="step"><div class="no p">8</div><div class="bd">
+      <b>结果解读（人工 · 结果分析）</b>
+      <p>在「📊 结果分析」看 4 个视图，每个图配「这是什么 / 怎么看 / 怎么用 / 注意」业务说明。</p>
+    </div></div>
+    <div class="step"><div class="no p">9</div><div class="bd">
+      <b>成果带走（人工 · 情景下载）</b>
+      <p>导出 CSV 明细（人可读，进 Excel）或 NPZ 数值包（数值完整，进 Python）。</p>
+    </div></div>
+  </div>
+
+  <h4>3.2 生成环节的内部时序</h4>
+  <pre><span class="c">// 1) 查库取曲线点值（按 source + 起止日期）</span>
+<span class="k">SELECT</span> curve_date, tenor_months, spot_percent <span class="k">FROM</span> prcp_esg_curve_point
+<span class="k">WHERE</span> is_deleted=0 <span class="k">AND</span> source=:source <span class="k">AND</span> curve_date <span class="k">BETWEEN</span> :start <span class="k">AND</span> :end
+<span class="k">ORDER BY</span> curve_date, tenor_months
+
+<span class="c">// 2) 桥接脚本 export-csv → 引擎输入 CSV</span>
+python /opt/citideepalm/prcp_esg_bridge.py export-csv \
+  --source CNYBOND --out &lt;work_dir&gt;/history_CNYBOND_&lt;stamp&gt;.csv --rows-file &lt;work_dir&gt;/rows_&lt;stamp&gt;.json
+
+<span class="c">// 3) 桥接脚本 generate → 调引擎 → market .pt</span>
+python /opt/citideepalm/prcp_esg_bridge.py generate \
+  --csv &lt;csv&gt; --out &lt;work_dir&gt;/gen_&lt;stamp&gt; \
+  --scenarios 50 --seed 20261012 --horizon-months 24 [--initial-date ...]
+  <span class="c"># → 内部再调引擎脚本 generate_prcp_training_scenarios.py</span>
+  <span class="c">#   --market-history &lt;csv&gt; --scenario-count N --seed S --output &lt;dir&gt; [--config &lt;临时config&gt;]</span>
+  <span class="c"># → 产出 hjm_5f_24m_50.pt + manifest.json + 2 个 npz</span>
+
+<span class="c">// 4) 落库 prcp_esg_bridge_package + prcp_esg_bridge_pca</span>
+<span class="c">// 5) 返回 package_id / package_code / shape / metadata</span></pre>
+
+  <div class="note">
+    <b>关键设计：Java 不实现算法。</b>后端只做「查库 → 编排外部进程 → 落库 → 返回」。
+    所有 HJM / PCA / .pt 解析能力都在 citideepalm 的 Python 侧，Java 通过
+    <code>ProcessBuilder</code> 调用 <code>/opt/citideepalm/venv/bin/python</code>
+    执行桥接脚本，保证与 Python 版（PRCP）口径完全一致。
+  </div>
+</section>
+
+<!-- ==================== 4 ==================== -->
+<section id="s4">
+  <h3>4. 模块总览</h3>
+  <p class="lead">4 个功能 Tab 及其职责边界、前后端对应关系。</p>
+
+  <table>
+    <tr>
+      <th style="width:130px">Tab</th><th style="width:180px">职责</th>
+      <th style="width:180px">主表</th><th>后端端点</th><th style="width:90px">外部依赖</th>
+    </tr>
+    <tr>
+      <td><b>📋 方案管理</b></td><td>生成参数的方案化沉淀（CRUD + 克隆）</td>
+      <td><code>prcp_esg_scheme</code></td>
+      <td><code>/esg/schemes</code> 系列 7 个</td><td><span class="pill p-n">无</span></td>
+    </tr>
+    <tr>
+      <td><b>📈 曲线维护</b></td><td>曲线点值清单 / 分源统计 / 按期限取点值</td>
+      <td><code>prcp_esg_curve_point</code></td>
+      <td><code>/esg/curves</code> 系列 3 个</td><td><span class="pill p-n">无</span></td>
+    </tr>
+    <tr>
+      <td><b>🎬 情景生成</b></td><td>触发引擎生成、查看包列表、下载情景</td>
+      <td><code>prcp_esg_bridge_package</code><br><code>prcp_esg_curve_point</code></td>
+      <td><code>/esg-bridge</code> 系列 6 个</td>
+      <td><span class="pill p-b">citideepalm 引擎</span></td>
+    </tr>
+    <tr>
+      <td><b>📊 结果分析</b></td><td>PCA 因子 / 情景曲线族 / 期限结构 / 因子序列</td>
+      <td><code>prcp_esg_bridge_package</code><br><code>prcp_esg_bridge_pca</code></td>
+      <td><code>/esg-bridge/packages/{id}/*</code></td>
+      <td><span class="pill p-b">.pt 文件</span></td>
+    </tr>
+  </table>
+
+  <h4>4.1 API 端点全清单（17 个）</h4>
+  <table>
+    <tr><th style="width:60px">方法</th><th style="width:290px">路径</th><th style="width:130px">对应模块</th><th>说明</th></tr>
+    <tr><td>GET</td><td><code>/esg/schemes</code></td><td>方案管理</td><td>方案分页列表</td></tr>
+    <tr><td>POST</td><td><code>/esg/schemes</code></td><td>方案管理</td><td>新建方案</td></tr>
+    <tr><td>GET</td><td><code>/esg/schemes/{id}</code></td><td>方案管理</td><td>方案详情</td></tr>
+    <tr><td>PUT</td><td><code>/esg/schemes/{id}</code></td><td>方案管理</td><td>更新方案</td></tr>
+    <tr><td>DELETE</td><td><code>/esg/schemes/{id}</code></td><td>方案管理</td><td>逻辑删除（<code>is_deleted=1</code>）</td></tr>
+    <tr><td>POST</td><td><code>/esg/schemes/{id}/clone</code></td><td>方案管理</td><td>克隆方案（生成新 code）</td></tr>
+    <tr><td>GET</td><td><code>/esg/cache-info</code></td><td>—</td><td>缓存诊断（遗留，页面未使用）</td></tr>
+    <tr><td>GET</td><td><code>/esg/curves</code></td><td>曲线维护</td><td>曲线点值分页清单</td></tr>
+    <tr><td>GET</td><td><code>/esg/curves/sources</code></td><td>曲线维护</td><td>曲线分源统计（源/口径/条数/日期范围）</td></tr>
+    <tr><td>GET</td><td><code>/esg/curves/{curveDate}</code></td><td>曲线维护</td><td>某日某源的全期限点值</td></tr>
+    <tr><td>POST</td><td><code>/esg/curves/{curveDate}/rates</code></td><td>曲线维护</td><td>按期限数组取即期点值（不外推）</td></tr>
+    <tr><td>POST</td><td><code>/esg-bridge/generate</code></td><td>情景生成</td><td>触发引擎生成情景包</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages</code></td><td>情景生成</td><td>情景包列表</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}</code></td><td>情景生成</td><td>包详情（含 metadata 口径声明）</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/pca</code></td><td>结果分析</td><td>PCA 因子（载荷 + 中心路径）</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/scenarios</code></td><td>结果分析</td><td>利率情景四视图数据</td></tr>
+    <tr><td>GET</td><td><code>/esg-bridge/packages/{id}/download</code></td><td>情景生成</td><td>下载 CSV / NPZ</td></tr>
+  </table>
+</section>
+
+<!-- ==================== 5 ==================== -->
+<section id="s5">
+  <h3>5. 模块说明 · 方案管理</h3>
+  <p class="lead">「📋 方案管理」—— 把生成参数沉淀成可复用的方案模板。</p>
+
+  <h4>5.1 功能说明</h4>
+  <p>一份「方案」= 一组情景生成参数 + 业务语义。方案本身<b>不直接驱动生成</b>，
+     而是被「🎬 情景生成」的「套用方案」引用，把参数带出到生成表单。
+     这样参数可沉淀、可复用、可留痕，同时生成时仍允许临时微调。</p>
+
+  <h4>5.2 列表列定义（含表头问号说明）</h4>
+  <table>
+    <tr><th style="width:96px">列</th><th style="width:96px">字段</th><th>业务含义与作用</th><th style="width:88px">是否生效</th></tr>
+    <tr><td><b>ID</b></td><td><code>id</code></td>
+      <td>系统主键，<code>prcp_esg_bridge_package.scheme_id</code> 外键指向它。选了该方案生成的包会留痕，便于回溯「这个包是按哪个方案生成的」。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>方案代码</b></td><td><code>scheme_code</code></td>
+      <td>业务唯一标识（库里有唯一约束 <code>uk_scheme_code(code, is_deleted)</code>）。用于对外沟通与生成表单引用。建议体现「用途 + 区间」，如 <code>PRCP_CNYBOND_2023_2025</code>。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>方案名称</b></td><td><code>scheme_name</code></td>
+      <td>中文名，给人看的。下方灰色副标题为 <code>description</code>（数据源 / 备注），悬停可看全文。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>开始</b></td><td><code>start_date</code></td>
+      <td>标定区间起点（含）。引擎用这段历史曲线做 PCA 拟合与 HJM 校准 —— <b>不是预测起点，是「拿哪段历史来学」</b>。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>结束</b></td><td><code>end_date</code></td>
+      <td>标定区间终点（含）。与「开始」一起决定历史窗口长度，区间越长参数估计越稳。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>情景数</b></td><td><code>n_scenarios</code></td>
+      <td>生成的利率情景条数。库约束 10~10000，引擎侧建议 50 以内（耗时随之增长）。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+    <tr><td><b>月步数</b></td><td><code>n_steps</code></td>
+      <td>预测路径月数，即每个情景向前推演多少个月。库约束 12~360，引擎默认 36（3 年）。</td>
+      <td><span class="pill p-g">生效</span></td></tr>
+  </table>
+  <div class="note">
+    <b>「因子数」列已隐藏。</b>引擎脚本中 <code>factors=5</code> 为硬编码字面量
+    （<code>generate_prcp_training_scenarios.py</code> 第 67/78/109 行），方案里改它不生效，
+    按「展示用得到的、隐藏用不到的」原则从列表移除。<code>n_factors</code> 字段在库中仍保留。
+  </div>
+
+  <h4>5.3 交互操作</h4>
+  <table>
+    <tr><th style="width:96px">操作</th><th style="width:210px">API</th><th>行为</th></tr>
+    <tr><td>查看</td><td><code>GET /esg/schemes/{id}</code></td><td>打开详情弹窗，可编辑全部参数</td></tr>
+    <tr><td>克隆</td><td><code>POST /esg/schemes/{id}/clone</code></td>
+        <td>复制参数生成新方案，自动生成新 <code>scheme_code</code>（原 code 加后缀），状态置 DRAFT</td></tr>
+    <tr><td>删除</td><td><code>DELETE /esg/schemes/{id}</code></td>
+        <td><b>逻辑删除</b>（<code>is_deleted=1</code>），不物理删行；因唯一键含 <code>is_deleted</code>，删除后同 code 可重建</td></tr>
+  </table>
+
+  <h4>5.4 数据来源链路</h4>
+  <div class="chain">
+    <div class="row">
+      <div class="bx"><div class="t">页面元素</div><div class="d">方案管理表格 / 详情弹窗 / 克隆弹窗</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">API</div><div class="d">GET·POST·PUT·DELETE /esg/schemes[/{id}[/clone]]</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">Service</div><div class="d">EsgSchemeService</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">Mapper</div><div class="d">EsgSchemeMapper (MyBatis-Plus)</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">数据表</div><div class="d">prcp_esg_scheme</div></div>
+    </div>
+  </div>
+  <p><b>列表 SQL 关键点：</b>软过滤 <code>is_deleted = 0</code>；附带两个子查询
+     <code>(SELECT COUNT(*) FROM prcp_esg_run r WHERE r.scheme_id = s.id) AS runCount</code> 与
+     <code>(SELECT MAX(created_at) FROM prcp_esg_run r ...) AS lastRunAt</code>。
+     这两列<b>页面已不展示</b>（「运行历史」页签与列表列已下线），子查询仍保留但对结果无影响。</p>
+
+  <div class="note warn">
+    <b>Java 版与 Python 版的行为差异：</b>Python 版（PRCP）的桥接生成<b>会</b>向
+    <code>prcp_esg_run</code> 写一条 <code>CDA_GENERATE</code> 记录；Java 版<b>不会</b>，
+    只写 <code>prcp_esg_bridge_package</code>。Java 版删除了运行历史页签后，
+    生成操作目前<b>无运行留痕</b>，仅通过包记录的 <code>scheme_id</code> 间接追溯。
+  </div>
+</section>
+
+<!-- ==================== 6 ==================== -->
+<section id="s6">
+  <h3>6. 模块说明 · 曲线维护</h3>
+  <p class="lead">「📈 曲线维护」—— 中债国债即期曲线点值的查询与核对入口。</p>
+
+  <h4>6.1 口径定义</h4>
+  <div class="note ok">
+    <b>SPOT 口径 · 真实点值 · 不做参数还原。</b>库中每行是某曲线日、某期限的<b>实际即期收益率</b>，
+    直接来自中债国债收益率曲线（中债估值中心）。这与旧版的 Svensson 6 参数还原路线
+    是<b>完全不同的数据口径</b>：旧版存参数、查询时再还原；现版存点值、查询即所得。
+  </div>
+  <table>
+    <tr><th style="width:130px">项目</th><th>规格</th></tr>
+    <tr><td>数据源标识</td><td><code>source = 'CNYBOND'</code>（曲线库当前唯一数据源）</td></tr>
+    <tr><td>口径标识</td><td><code>curve_type = 'SPOT'</code>（即期点值，非参数）</td></tr>
+    <tr><td>期限范围</td><td>1 ~ 360 月（360 个期限点）</td></tr>
+    <tr><td>单位</td><td><code>spot_percent</code> 为<b>百分数</b>（1.2005 表示 1.2005%）</td></tr>
+    <tr><td>曲线范围</td><td>2006-03-01 ~ 2025-12-31，共 4,964 个交易日</td></tr>
+    <tr><td>溯源字段</td><td><code>source_file</code>（来源文件路径）、<code>source_sha256</code>（SHA-256 指纹）、<code>description</code>（备注）—— 75,459 行<b>全部有值</b></td></tr>
+  </table>
+
+  <h4>6.2 功能项与取数</h4>
+  <table>
+    <tr><th style="width:150px">功能项</th><th style="width:250px">API</th><th>页面呈现与数据来源</th></tr>
+    <tr><td><b>原始曲线值清单</b></td><td><code>GET /esg/curves</code><br>参数：source / startDate / endDate / page / pageSize</td>
+      <td>表格列：期限(月) · 即期收益率 · 口径。逐行取自 <code>prcp_esg_curve_point</code>，按 <code>curve_date DESC, tenor_months</code> 排序。</td></tr>
+    <tr><td><b>分源统计</b></td><td><code>GET /esg/curves/sources</code></td>
+      <td>按 <code>(source, curve_type)</code> 分组：源 / 口径 / 条数 / 最早 / 最晚日期。用于一眼确认库里有哪些源、口径是否统一。</td></tr>
+    <tr><td><b>单日曲线</b></td><td><code>GET /esg/curves/{curveDate}</code><br>参数：source</td>
+      <td>某日某源的全期限点值列表。</td></tr>
+    <tr><td><b>按期限取点值</b></td><td><code>POST /esg/curves/{curveDate}/rates</code><br>Body：<code>{tenors:[1,3,6,...], source}</code></td>
+      <td>核心查询。返回 <code>rates_pct</code>（按期限顺序的点值，<b>不外推</b>）、<code>point_rows</code>（明细行）、<code>missing_tenors</code>（未命中的期限）。
+      页面据此展示短端/长端收益率、期限利差（slope）、点数统计，并绘制曲线图。</td></tr>
+  </table>
+
+  <h4>6.3 数据来源链路</h4>
+  <div class="chain">
+    <div class="row">
+      <div class="bx"><div class="t">页面元素</div><div class="d">曲线清单表格 / 分源卡片 / 点值查询面板 / 曲线图</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">API</div><div class="d">/esg/curves · /sources · /{date} · /{date}/rates</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">Service</div><div class="d">EsgCurveService</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">Mapper</div><div class="d">EsgCurvePointMapper</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">数据表</div><div class="d">prcp_esg_curve_point</div></div>
+    </div>
+  </div>
+  <p><b>SQL 关键点：</b>全部查询带 <code>is_deleted = 0</code>；列表按 <code>curve_date DESC, tenor_months ASC</code>
+     排序；<code>rates</code> 端点用 <code>IN (期限数组)</code> 精确匹配，<b>不做线性插值、不做外推</b>，
+     未命中期限在 <code>missing_tenors</code> 中显式返回。</p>
+
+  <div class="note">
+    <b>同一张表的双重角色：</b>曲线维护模块<b>只读</b>它；但在「🎬 情景生成」时，
+    它是引擎输入的<b>唯一数据源</b> —— Java 按标定区间从这张表取点值、导出成引擎输入 CSV。
+    这保证了「喂给引擎的曲线」与「业务人员看到的曲线」是同一份数据。
+  </div>
+</section>
+
+<!-- ==================== 7 ==================== -->
+<section id="s7">
+  <h3>7. 模块说明 · 情景生成</h3>
+  <p class="lead">「🎬 情景生成」—— 触发引擎、查看产物、带走数据。</p>
+
+  <h4>7.1 生成表单</h4>
+  <table>
+    <tr><th style="width:110px">表单项</th><th style="width:150px">字段</th><th style="width:120px">来源</th><th>说明</th></tr>
+    <tr><td><b>套用方案</b></td><td><code>apply_scheme_id</code></td><td>人工选择</td>
+      <td>选中后自动带出下方全部参数，并同时设置 <code>scheme_id</code>（生成留痕）。带出后<b>可手工微调</b>。</td></tr>
+    <tr><td>数据源</td><td><code>source</code></td><td>固定</td><td>恒为 <code>CNYBOND</code>（中债国债即期曲线），不可切换</td></tr>
+    <tr><td>标定起始</td><td><code>start_date</code></td><td>方案 / 人工</td><td>引擎校准用历史窗口起点</td></tr>
+    <tr><td>标定结束</td><td><code>end_date</code></td><td>方案 / 人工</td><td>引擎校准用历史窗口终点</td></tr>
+    <tr><td>情景数</td><td><code>n_scenarios</code></td><td>方案 / 人工</td><td>生成条数，默认 50</td></tr>
+    <tr><td>月步数</td><td><code>horizon_months</code></td><td>方案 / 人工</td><td>路径长度，默认 36；非默认值时引擎写临时 config</td></tr>
+    <tr><td>随机种子</td><td><code>seed</code></td><td>方案 / 人工</td><td>决定随机性，<b>同 seed 可复现</b></td></tr>
+    <tr><td>关联方案</td><td><code>scheme_id</code></td><td>人工</td><td>写入包记录用于回溯</td></tr>
+  </table>
+
+  <div class="note ok">
+    <b>参数优先级：请求体 &gt; 方案。</b>后端 <code>EsgBridgeService.generate()</code> 中，
+    请求体未显式给定的参数会从方案带出（<code>loadSchemeDefaults</code>）。
+    因此<b>只传 <code>scheme_id</code> 而不带任何参数</b>，也能完全按方案生成。
+    验证：<code>POST /esg-bridge/generate?scheme_id=1</code> body <code>{}</code>
+    → <code>shape = [50, 25, 360]</code>（25 = 24 月 + 1 期初，默认 36 月会是 37）。
+  </div>
+
+  <h4>7.2 生成产物</h4>
+  <table>
+    <tr><th style="width:190px">产物</th><th style="width:250px">路径模板</th><th>内容与用途</th></tr>
+    <tr><td>引擎输入 CSV</td><td><code>&lt;work_dir&gt;/history_CNYBOND_&lt;stamp&gt;.csv</code></td>
+      <td>三列 <code>date,tenor_months,spot_percent</code>，标定区间全部点值。留痕字段 <code>source_csv_path</code> 指向它。</td></tr>
+    <tr><td><b>情景包 .pt</b></td><td><code>&lt;work_dir&gt;/gen_&lt;stamp&gt;/hjm_5f_&lt;月&gt;m_&lt;情景&gt;.pt</code></td>
+      <td><b>核心产物</b>。PyTorch 格式，含 <code>yields</code>（情景 × 月 × 期限）与 <code>esg.factors</code>。留痕字段 <code>market_pt_path</code> 指向它。</td></tr>
+    <tr><td>manifest</td><td><code>&lt;work_dir&gt;/gen_&lt;stamp&gt;/manifest.json</code></td>
+      <td>引擎回写的元信息：shape / seed / quote_convention / scenario_use 等</td></tr>
+    <tr><td>标定 npz</td><td><code>&lt;work_dir&gt;/gen_&lt;stamp&gt;/hjm_calibration_5f.npz</code></td><td>标定结果</td></tr>
+    <tr><td>策略 PCA npz</td><td><code>&lt;work_dir&gt;/gen_&lt;stamp&gt;/policy_pca_3f.npz</code></td><td>策略侧 PCA</td></tr>
+  </table>
+  <p><code>work_dir</code> 默认 <code>/opt/citideepalm/work/prcp-java</code>（可通过环境变量
+     <code>ESG_WORK_DIR</code> 覆盖）。</p>
+
+  <h4>7.3 情景包列表与下载</h4>
+  <table>
+    <tr><th style="width:150px">功能项</th><th style="width:250px">API</th><th>数据来源</th></tr>
+    <tr><td>包列表</td><td><code>GET /esg-bridge/packages</code></td>
+      <td><code>prcp_esg_bridge_package</code>，按 id 倒序。展示包编码 / 情景数 / 月步数 / seed / 状态 / 耗时</td></tr>
+    <tr><td>包详情</td><td><code>GET /esg-bridge/packages/{id}</code></td>
+      <td>同上 + <code>metadata_json</code> 全量（含口径声明）</td></tr>
+    <tr><td><b>下载 CSV</b></td><td><code>GET .../download?format=csv</code><br><code>&amp;scenarios=N</code> <code>&amp;months=0,6,12</code></td>
+      <td>读 <b>.pt</b> → 桥接 <code>export</code> 子命令 → 长表明细。<br>
+      列：<code>scenario, month, tenor_months, spot_percent</code>，首行注释携带包编码与口径。<br>
+      <b>单位为百分数</b>（与曲线库一致）。全量 50 情景 = 66 万行 ≈ 12.7MB。</td></tr>
+    <tr><td><b>下载 NPZ</b></td><td><code>GET .../download?format=npz</code></td>
+      <td>同上 → numpy 压缩包。键：<code>yields</code>(小数) / <code>yields_percent</code>(百分数) /
+      <code>factors</code> / <code>scenario_ids</code> / <code>months</code> / <code>tenors_months</code> /
+      <code>package_code</code> / <code>quote_convention</code> / <code>units</code></td></tr>
+  </table>
+
+  <h4>7.4 数据来源链路</h4>
+  <div class="chain">
+    <div class="row">
+      <div class="bx"><div class="t">① 读取</div><div class="d">prcp_esg_curve_point（标定区间点值）</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">② 加工</div><div class="d">export-csv → 引擎输入 CSV</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">③ 计算</div><div class="d">citideepalm HJM 引擎 → market .pt</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">④ 落库</div><div class="d">prcp_esg_bridge_package + prcp_esg_bridge_pca</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">⑤ 展示</div><div class="d">包列表 / 下载（CSV·NPZ）</div></div>
+    </div>
+  </div>
+  <div class="note warn">
+    <b>注意：</b><code>prcp_esg_curve_point</code> 是唯一入库数据源；
+    <code>prcp_esg_bridge_package</code> 存的是<b>元信息</b>，不含路径数据本身；
+    真正的情景路径在磁盘上的 <code>.pt</code> 文件里，必须通过服务读取。
+    因此<b>部署迁移时必须同时搬运 <code>work_dir</code> 目录</b>，否则历史包不可用。
+  </div>
+</section>
+
+<!-- ==================== 8 ==================== -->
+<section id="s8">
+  <h3>8. 模块说明 · 结果分析</h3>
+  <p class="lead">「📊 结果分析」—— 4 个视图 + 每个图的业务说明。</p>
+
+  <h4>8.1 视图总览</h4>
+  <table>
+    <tr><th style="width:56px">编号</th><th style="width:130px">视图</th><th style="width:130px">横轴 × 纵轴</th><th>业务价值</th></tr>
+    <tr><td><b>①</b></td><td>PCA 因子分解</td><td>期限(月) × 载荷</td>
+      <td><b>风险归因</b> —— 判断利率风险来自水平移动还是期限结构扭曲，决定对冲工具选择（利率期货 vs 久期/曲线工具）</td></tr>
+    <tr><td><b>②</b></td><td>情景曲线族</td><td>期限(月) × 收益率 %</td>
+      <td><b>形态对比</b> —— 分散度=不确定性；平行上移 vs 扭曲；倒挂=衰退/紧缩预期</td></tr>
+    <tr><td><b>③</b></td><td>期限结构</td><td>期限(月) × 收益率 %</td>
+      <td><b>重定价判别</b> —— 平行移动=纯水平冲击（对久期缺口影响最直接）；枢轴移动=期限结构扭曲</td></tr>
+    <tr><td><b>④</b></td><td>因子序列</td><td>月份 × 因子值</td>
+      <td><b>情景解读</b> —— 一句话说清「这情景是利率上行/陡峭化/衰退倒挂」，并做合理性校验</td></tr>
+  </table>
+  <p style="font-size:12.5px">每个图卡片标题下有一个<b>可折叠业务说明块</b>，默认收起显示一行摘要，
+     点击展开显示四行：<b>这是什么 / 怎么看 / 怎么用 / 注意</b>。文案在
+     <code>Index.vue</code> 的 <code>helpText</code> 数据集中维护。</p>
+
+  <h4>8.2 各视图的数据来源</h4>
+  <table>
+    <tr><th style="width:110px">视图</th><th style="width:250px">API</th><th>数据来源链路</th></tr>
+    <tr><td><b>① PCA</b></td><td><code>GET .../{id}/pca</code></td>
+      <td><b>库表直读</b>：<code>prcp_esg_bridge_pca</code>（3 因子 × 180 期限的载荷 + 均值曲线 + 解释方差）。
+      该表在生成时由 <code>EsgBridgeService</code> 从引擎返回的 PCA 结果批量写入（540 行 / 包）。</td></tr>
+    <tr><td><b>② 曲线族</b></td><td><code>GET .../{id}/scenarios</code><br>?curve_limit&amp;month&amp;scenario</td>
+      <td><b>文件解析</b>：桥接 <code>analyze</code> 子命令读 <b>.pt</b> → 取 <code>yields[scenario, month, :]</code>
+      → 返回指定月份前 N 条情景的整条曲线。曲线族/期限结构/因子序列<b>共用这一个端点</b>。</td></tr>
+    <tr><td><b>③ 期限结构</b></td><td><code>GET .../{id}/scenarios</code></td>
+      <td>同上，<code>term_structure</code> 段：指定情景在 0/6/12/24/36 月的整条曲线</td></tr>
+    <tr><td><b>④ 因子序列</b></td><td><code>GET .../{id}/scenarios</code></td>
+      <td>同上，<code>factor_series</code> 段：从 .pt 的 <code>esg.factors</code> 取 3 个因子的时间路径</td></tr>
+  </table>
+
+  <div class="note">
+    <b>「分位数带」已下线。</b>该视图原为第③图（每期限 P10–P90 区间带），因业务上使用频率低、
+    且与「情景曲线族」信息部分重叠，已按需求隐藏。
+    <b>后端 <code>quantile_band</code> 字段仍保留返回</b>（占响应 14%），以维持 Java / Python
+    两版 <code>/scenarios</code> 返回结构一致；后续若要恢复该图，只需改前端。
+  </div>
+
+  <h4>8.3 包详情与口径声明</h4>
+  <p>包详情弹窗展示 <code>metadata_json</code> 全量，关键字段：</p>
+  <table>
+    <tr><th style="width:210px">metadata 键</th><th>值 / 含义</th></tr>
+    <tr><td><code>production_approved</code></td><td><code>false</code> —— 未通过生产口径审批</td></tr>
+    <tr><td><code>real_bank_accepted</code></td><td><code>false</code> —— 未被真实银行验收</td></tr>
+    <tr><td><code>quote_convention</code></td><td><code>UNCONFIRMED: quote percent / 100 treated as continuous spot</code> —— 报价口径未确认</td></tr>
+    <tr><td><code>scenario_use</code></td><td><code>strategy research; not physical probability calibration</code> —— 策略研究用途，非物理概率校准</td></tr>
+    <tr><td><code>shape</code></td><td><code>[N, T+1, 360]</code> —— 情景数 × (月+1) × 期限数</td></tr>
+    <tr><td><code>factors</code> / <code>horizon_months</code> / <code>seed</code></td><td>因子数（固定 5）/ 月步数 / 随机种子</td></tr>
+  </table>
+</section>
+
+<!-- ==================== 9 ==================== -->
+<section id="s9">
+  <h3>9. 数据模型总览</h3>
+  <p class="lead">5 张表的职责划分与关联关系。</p>
+
+  <table>
+    <tr>
+      <th style="width:180px">表</th><th style="width:110px">角色</th><th style="width:80px">有效行数</th>
+      <th style="width:80px">体积</th><th>说明</th>
+    </tr>
+    <tr><td><code>prcp_esg_scheme</code></td><td>主数据</td><td>1</td><td>&lt;0.1 MB</td>
+      <td>方案配置。逻辑删除。<code>scheme_code</code> 唯一</td></tr>
+    <tr><td><code>prcp_esg_curve_point</code></td><td>主数据</td><td>75,459</td><td>25.6 MB</td>
+      <td>曲线点值。全库最大表，含来源指纹</td></tr>
+    <tr><td><code>prcp_esg_bridge_package</code></td><td>结果索引</td><td>1</td><td>&lt;0.1 MB</td>
+      <td>情景包元信息 + 落库路径 + 抽检指标</td></tr>
+    <tr><td><code>prcp_esg_bridge_pca</code></td><td>结果明细</td><td>540</td><td>1.5 MB</td>
+      <td>PCA 因子载荷（3 因子 × 180 期限）</td></tr>
+    <tr><td><code>prcp_esg_run</code></td><td>遗留</td><td>5</td><td>&lt;0.1 MB</td>
+      <td>旧链路运行历史。Java 版页签已下线，仅方案列表子查询仍引用</td></tr>
+  </table>
+
+  <h4>9.1 关联关系</h4>
+  <pre><span class="c">                    prcp_esg_scheme</span>
+                    (方案 · 参数模板)
+                           │
+                           │ scheme_id  (可空 = 手工触发)
+                           ▼
+              ┌────────────────────────────┐
+              │   prcp_esg_bridge_package   │  情景包元信息
+              │   (market_pt_path → .pt)    │
+              └─────────────┬──────────────┘
+                            │ package_id
+                            ▼
+              ┌────────────────────────────┐
+              │    prcp_esg_bridge_pca      │  PCA 因子载荷
+              │   (3 因子 × 180 期限 = 540)  │
+              └────────────────────────────┘
+
+     ┌──────────────────────────────────────────┐
+     │  prcp_esg_curve_point  曲线点值 (源数据)   │
+     │  75459 行 = 4964 交易日 × ~15 期限       │
+     └───────────────┬──────────────────────────┘
+                     │ 标定区间取数 → export-csv
+                     ▼
+              引擎输入 CSV → citideepalm → market .pt</pre>
+
+  <div class="note warn">
+    <b>库中另存 6 张 ESG 前缀表，当前 Java 版完全不引用：</b>
+    <code>prcp_esg_account_config</code>(35) / <code>prcp_esg_bridge_final</code>(176) /
+    <code>prcp_esg_bridge_month</code>(5,232) / <code>prcp_esg_bridge_result</code>(5) /
+    <code>prcp_esg_decision_bucket</code>(65) / <code>prcp_esg_scenario</code>(1)。
+    它们属于 PRCPALM 资产负债策略推理链路，与本场景工厂无关。
+    本文档的 SQL 脚本<b>不包含</b>这些表。
+  </div>
+</section>
+
+<!-- ==================== 10 ==================== -->
+<section id="s10">
+  <h3>10. 表结构明细</h3>
+  <p class="lead">5 张表的完整字段定义（取自生产库实际结构）。</p>
+
+  <h4>10.1 prcp_esg_scheme · 方案配置</h4>
+  <table>
+    <tr><th style="width:130px">字段</th><th style="width:150px">类型</th><th style="width:90px">默认</th><th>说明</th></tr>
+    <tr><td><code>id</code></td><td>bigint PK AI</td><td>—</td><td>主键</td></tr>
+    <tr><td><code>scheme_code</code></td><td>varchar(32) NOT NULL</td><td>—</td><td>业务唯一标识（<code>uk_scheme_code(code, is_deleted)</code>）</td></tr>
+    <tr><td><code>scheme_name</code></td><td>varchar(64) NOT NULL</td><td>—</td><td>中文名</td></tr>
+    <tr><td><code>description</code></td><td>text</td><td>NULL</td><td>描述（页面副标题）</td></tr>
+    <tr><td><code>data_source</code></td><td>varchar(16) NOT NULL</td><td>'CNYBOND'</td><td>数据源标识</td></tr>
+    <tr><td><code>start_date</code> / <code>end_date</code></td><td>date</td><td>NULL</td><td>标定区间（引擎校准用历史窗口）</td></tr>
+    <tr><td><code>n_factors</code></td><td>int NOT NULL</td><td>3</td><td>因子数 —— <b>引擎硬编码 5，不生效</b>（列表已隐藏该列）</td></tr>
+    <tr><td><code>maturities_json</code></td><td>json NOT NULL</td><td>—</td><td>期限数组（遗留字段，当前链路不消费）</td></tr>
+    <tr><td><code>n_scenarios</code></td><td>int NOT NULL</td><td>1000</td><td>情景数，校验 10~10000</td></tr>
+    <tr><td><code>n_steps</code></td><td>int NOT NULL</td><td>120</td><td>月步数，校验 12~360</td></tr>
+    <tr><td><code>seed</code></td><td>int NOT NULL</td><td>42</td><td>随机种子</td></tr>
+    <tr><td><code>initial_yields_json</code></td><td>json</td><td>NULL</td><td>初始利率（遗留，当前链路不消费）</td></tr>
+    <tr><td><code>status</code></td><td>varchar(16) NOT NULL</td><td>'DRAFT'</td><td>DRAFT / READY / ARCHIVED</td></tr>
+    <tr><td><code>is_deleted</code></td><td>tinyint(1) NOT NULL</td><td>0</td><td>逻辑删除标记</td></tr>
+    <tr><td><code>created_by</code> / <code>updated_by</code></td><td>bigint</td><td>NULL</td><td>操作人</td></tr>
+    <tr><td><code>created_at</code> / <code>updated_at</code></td><td>datetime</td><td>CURRENT_TIMESTAMP</td><td>时间戳，updated_at 自动更新</td></tr>
+  </table>
+
+  <h4>10.2 prcp_esg_curve_point · 曲线点值</h4>
+  <table>
+    <tr><th style="width:130px">字段</th><th style="width:150px">类型</th><th style="width:90px">默认</th><th>说明</th></tr>
+    <tr><td><code>id</code></td><td>bigint PK AI</td><td>—</td><td>主键</td></tr>
+    <tr><td><code>curve_date</code></td><td>date NOT NULL</td><td>—</td><td>曲线日</td></tr>
+    <tr><td><code>source</code></td><td>varchar(16) NOT NULL</td><td>—</td><td>数据源，当前恒为 CNYBOND</td></tr>
+    <tr><td><code>description</code></td><td>varchar(255)</td><td>NULL</td><td>备注，75,459 行全部有值</td></tr>
+    <tr><td><code>is_deleted</code></td><td>tinyint(1) NOT NULL</td><td>0</td><td>逻辑删除标记</td></tr>
+    <tr><td><code>created_by</code> / <code>updated_by</code></td><td>bigint</td><td>NULL</td><td>操作人</td></tr>
+    <tr><td><code>created_at</code> / <code>updated_at</code></td><td>datetime</td><td>CURRENT_TIMESTAMP</td><td>时间戳</td></tr>
+    <tr><td><code>curve_type</code></td><td>varchar(16) NOT NULL</td><td>'SPOT'</td><td>口径标识：SPOT（真实点值）</td></tr>
+    <tr><td><code>tenor_months</code></td><td>int</td><td>NULL</td><td>期限（月）1~360</td></tr>
+    <tr><td><code>spot_percent</code></td><td>decimal(20,9)</td><td>NULL</td><td><b>即期收益率，百分数</b>（1.2005 = 1.2005%）</td></tr>
+    <tr><td><code>quote_convention</code></td><td>varchar(128)</td><td>NULL</td><td>报价口径声明</td></tr>
+    <tr><td><code>source_file</code></td><td>varchar(255)</td><td>NULL</td><td><b>来源文件路径</b>，75,459 行全部有值（溯源）</td></tr>
+    <tr><td><code>source_sha256</code></td><td>char(64)</td><td>NULL</td><td><b>来源文件 SHA-256 指纹</b>，75,459 行全部有值（溯源）</td></tr>
+  </table>
+  <div class="note ok">
+    <b>已删除的列（2026-12-14）：</b><code>theta0</code> ~ <code>theta3</code>（Svensson 水平参数）、
+    <code>lambda1</code> / <code>lambda2</code>（衰减参数）、<code>raw_data_json</code>（Svensson 原始记录）。
+    删除后表从 22 列减到 15 列，数据 75,459 行完整保留。
+  </div>
+
+  <h4>10.3 prcp_esg_bridge_package · 情景包元信息</h4>
+  <table>
+    <tr><th style="width:150px">字段</th><th style="width:150px">类型</th><th>说明</th></tr>
+    <tr><td><code>id</code></td><td>bigint PK AI</td><td>主键</td></tr>
+    <tr><td><code>package_code</code></td><td>varchar(40) NOT NULL</td><td>包编码 <code>BRG_xxxxxxxxxxxx</code>（12 位随机）</td></tr>
+    <tr><td><code>scheme_id</code></td><td>bigint</td><td>关联方案（可空 = 手工触发）</td></tr>
+    <tr><td><code>source_csv_path</code></td><td>varchar(512) NOT NULL</td><td>引擎输入 CSV 路径（留痕）</td></tr>
+    <tr><td><code>market_pt_path</code></td><td>varchar(512)</td><td><b>情景包 .pt 路径</b> —— 实际数据所在</td></tr>
+    <tr><td><code>generator</code></td><td>varchar(64)</td><td>生成器标识 <code>CNY_forward_HJM_PCA_5f_research</code></td></tr>
+    <tr><td><code>currency</code></td><td>varchar(8) NOT NULL</td><td>'CNY'</td></tr>
+    <tr><td><code>units</code></td><td>varchar(32)</td><td><code>annual_decimal_yield</code>（.pt 内为小数口径）</td></tr>
+    <tr><td><code>horizon_months</code></td><td>int</td><td>月步数</td></tr>
+    <tr><td><code>n_scenarios</code></td><td>int</td><td>情景数</td></tr>
+    <tr><td><code>n_factors</code></td><td>int</td><td>因子数（引擎固定 5）</td></tr>
+    <tr><td><code>seed</code></td><td>bigint</td><td>随机种子</td></tr>
+    <tr><td><code>tenor_count</code></td><td>int</td><td>产出期限点数（360）</td></tr>
+    <tr><td><code>paths_shape_json</code></td><td>json</td><td><code>[N, T+1, 360]</code></td></tr>
+    <tr><td><code>metadata_json</code></td><td>json</td><td><b>引擎 metadata 全量</b>（含口径声明）</td></tr>
+    <tr><td><code>y1m_mean</code> / <code>y30y_mean</code></td><td>double</td><td>抽检：1M / 30Y 期限终值均值（年化小数）</td></tr>
+    <tr><td><code>y1m_p10</code> / <code>y1m_p50</code> / <code>y1m_p90</code></td><td>double</td><td>1M 终值的 P10/P50/P90</td></tr>
+    <tr><td><code>file_bytes</code></td><td>bigint</td><td>.pt 文件字节数</td></tr>
+    <tr><td><code>status</code></td><td>varchar(16) NOT NULL</td><td>RUNNING / SUCCESS / FAILED</td></tr>
+    <tr><td><code>error_message</code></td><td>text</td><td>失败原因</td></tr>
+    <tr><td><code>duration_ms</code></td><td>int</td><td>生成耗时</td></tr>
+    <tr><td><code>created_by</code> / <code>created_at</code></td><td>bigint / datetime</td><td>操作人与时间</td></tr>
+  </table>
+
+  <h4>10.4 prcp_esg_bridge_pca · PCA 因子</h4>
+  <table>
+    <tr><th style="width:150px">字段</th><th style="width:150px">类型</th><th>说明</th></tr>
+    <tr><td><code>id</code></td><td>bigint PK AI</td><td>主键</td></tr>
+    <tr><td><code>package_id</code></td><td>int NOT NULL</td><td>所属情景包</td></tr>
+    <tr><td><code>factor_index</code></td><td>tinyint NOT NULL</td><td>主成分序号 1..3</td></tr>
+    <tr><td><code>factor_label</code></td><td>varchar(32) NOT NULL</td><td><code>level</code> / <code>slope</code> / <code>curvature</code></td></tr>
+    <tr><td><code>tenor_months</code></td><td>int NOT NULL</td><td>期限（月）1..180</td></tr>
+    <tr><td><code>loading</code></td><td>decimal(20,10)</td><td><b>主成分载荷</b> —— 图① 的曲线数据</td></tr>
+    <tr><td><code>mean_rate</code></td><td>decimal(20,10)</td><td>该期限平均收益率（小数）—— 图① 的紫色虚线（中心路径）</td></tr>
+    <tr><td><code>explained_variance_ratio</code></td><td>decimal(12,10)</td><td>解释方差占比 —— 图① 右侧表格「解释方差」列</td></tr>
+    <tr><td><code>created_at</code></td><td>datetime</td><td>时间戳</td></tr>
+  </table>
+</section>
+
+<!-- ==================== 11 ==================== -->
+<section id="s11">
+  <h3>11. 数据来源链路</h3>
+  <p class="lead">本章回答「页面上每个数字是从哪来的」。按模块逐项追溯到表与文件。</p>
+
+  <h4>11.1 逐项追溯表</h4>
+  <table>
+    <tr><th style="width:110px">模块</th><th style="width:140px">页面元素</th><th style="width:230px">API</th><th>最终数据来源</th></tr>
+    <tr><td rowspan="3">方案管理</td><td>方案列表各列</td><td><code>GET /esg/schemes</code></td>
+      <td><code>prcp_esg_scheme</code> 对应列</td></tr>
+    <tr><td>方案详情 / 编辑</td><td><code>GET /esg/schemes/{id}</code></td><td><code>prcp_esg_scheme</code> 单行</td></tr>
+    <tr><td>克隆后的新方案</td><td><code>POST /esg/schemes/{id}/clone</code></td>
+      <td>读源方案行 → 写新行（<code>is_deleted=0</code>，新 code）</td></tr>
+
+    <tr><td rowspan="4">曲线维护</td><td>原始曲线值清单</td><td><code>GET /esg/curves</code></td>
+      <td><code>prcp_esg_curve_point</code>：<code>tenor_months</code> / <code>spot_percent</code> / <code>curve_type</code></td></tr>
+    <tr><td>分源统计卡片</td><td><code>GET /esg/curves/sources</code></td>
+      <td>同表 <code>GROUP BY source, curve_type</code>：条数 COUNT、最早/最晚 MIN/MAX(curve_date)</td></tr>
+    <tr><td>单日曲线</td><td><code>GET /esg/curves/{date}</code></td><td>同表按 <code>curve_date + source</code> 精确匹配</td></tr>
+    <tr><td>期限点值 / 利差 / 曲线图</td><td><code>POST /esg/curves/{date}/rates</code></td>
+      <td>同表按 <code>tenor_months IN (...)</code> 精确匹配；<code>rates_pct</code> = <code>spot_percent</code> 顺序映射</td></tr>
+
+    <tr><td rowspan="4">情景生成</td><td>生成结果提示（shape / 耗时 / PCA 行数）</td><td><code>POST /esg-bridge/generate</code></td>
+      <td>引擎 <b>manifest.json</b> + <b>.pt 探针</b>；<code>PCA 行数</code> = 写入 <code>prcp_esg_bridge_pca</code> 的行数</td></tr>
+    <tr><td>情景包列表</td><td><code>GET /esg-bridge/packages</code></td>
+      <td><code>prcp_esg_bridge_package</code>：code / n_scenarios / horizon / seed / status / duration</td></tr>
+    <tr><td>包详情（口径声明）</td><td><code>GET /esg-bridge/packages/{id}</code></td>
+      <td>同表 <code>metadata_json</code> 字段</td></tr>
+    <tr><td>CSV / NPZ 下载</td><td><code>GET .../{id}/download</code></td>
+      <td>读 <code>market_pt_path</code> 指向的 <b>.pt</b> → 桥接 <code>export</code> → 落 CSV/NPZ → 流式返回</td></tr>
+
+    <tr><td rowspan="4">结果分析</td><td>① PCA 因子曲线</td><td><code>GET .../{id}/pca</code></td>
+      <td><b>库表直读</b> <code>prcp_esg_bridge_pca</code>：<code>loading</code>（实线）/ <code>mean_rate</code>（虚线）/ <code>explained_variance_ratio</code>（表格）</td></tr>
+    <tr><td>② 情景曲线族</td><td><code>GET .../{id}/scenarios</code></td>
+      <td><b>文件解析</b>：.pt 的 <code>yields[scenario, month, tenor]</code></td></tr>
+    <tr><td>③ 期限结构</td><td><code>GET .../{id}/scenarios</code></td><td>同上，<code>term_structure</code> 段</td></tr>
+    <tr><td>④ 因子序列</td><td><code>GET .../{id}/scenarios</code></td>
+      <td>同上，<code>factor_series</code> 段（.pt 的 <code>esg.factors</code>）</td></tr>
+  </table>
+
+  <h4>11.2 数据的三种形态</h4>
+  <div class="grid3">
+    <div class="card">
+      <h5><span class="pill p-b">形态一</span> 库表数据</h5>
+      <p>方案、曲线点值、包元信息、PCA 因子 —— 全部落 MySQL，页面直接读表。
+         这类数据可脱离文件独立使用。</p>
+    </div>
+    <div class="card">
+      <h5><span class="pill p-p">形态二</span> 文件数据</h5>
+      <p>情景路径本体存于 <b>.pt</b> 文件（PyTorch）。库表只存路径指针。
+         结果分析图②③④与下载功能<b>全部依赖文件</b>，文件缺失则功能不可用。</p>
+    </div>
+    <div class="card">
+      <h5><span class="pill p-o">形态三</span> 外部计算</h5>
+      <p>HJM 建模与 PCA 分解在 citideepalm 进程内完成，Java 只做编排。
+         因此引擎版本、venv 环境、config 文件都会影响结果。</p>
+    </div>
+  </div>
+
+  <h4>11.3 完整链路示意</h4>
+  <div class="chain">
+    <div class="row">
+      <div class="bx"><div class="t">外部 ETL</div><div class="d">中债曲线采集</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">MySQL</div><div class="d">prcp_esg_curve_point<br>75459 行 · SPOT 点值</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">桥接 export-csv</div><div class="d">date,tenor_months,spot_percent</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">citideepalm</div><div class="d">PCA + HJM → hjm_5f_24m_50.pt</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">Java 落库</div><div class="d">bridge_package + bridge_pca</div></div>
+    </div>
+    <div class="row" style="margin-top:11px">
+      <div class="bx"><div class="t">读取</div><div class="d">bridge_package（指针）</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">解析</div><div class="d">桥接 analyze / export 读 .pt</div></div>
+      <div class="ar">→</div>
+      <div class="bx"><div class="t">呈现</div><div class="d">结果分析 4 图 + CSV/NPZ 下载</div></div>
+      <div class="ar">←</div>
+      <div class="bx"><div class="t">直读</div><div class="d">bridge_pca（图①）</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ==================== 12 ==================== -->
+<section id="s12">
+  <h3>12. 数据量与口径</h3>
+
+  <h4>12.1 现状数据量（2026-12-15 生产库）</h4>
+  <table>
+    <tr><th style="width:180px">对象</th><th style="width:110px">数量</th><th>说明</th></tr>
+    <tr><td>曲线点值</td><td>75,459 行</td><td>4,964 个交易日 × ~15 期限；2006-03-01 ~ 2025-12-31；仅 CNYBOND / SPOT 一个源</td></tr>
+    <tr><td>方案</td><td>1 条有效</td><td>另有 4 条 <code>is_deleted=1</code> 的 E2E 测试与克隆测试记录</td></tr>
+    <tr><td>情景包</td><td>1 个</td><td><code>BRG_74319e1650c1</code>：50 情景 × 24 月 × 360 期限，seed 20261012</td></tr>
+    <tr><td>PCA 因子</td><td>540 行</td><td>3 因子 × 180 期限</td></tr>
+    <tr><td>运行历史</td><td>5 行</td><td>旧链路遗留，页面已下线</td></tr>
+    <tr><td>磁盘工作目录</td><td>2.1 MB</td><td><code>/opt/citideepalm/work/prcp-java</code>（清理后）</td></tr>
+  </table>
+
+  <h4>12.2 口径约定</h4>
+  <table>
+    <tr><th style="width:170px">口径项</th><th style="width:200px">取值</th><th>说明</th></tr>
+    <tr><td>曲线口径</td><td><code>curve_type = SPOT</code></td><td>真实即期点值，非参数还原</td></tr>
+    <tr><td>库内收益率单位</td><td><code>spot_percent</code>（百分数）</td><td>1.2005 表示 1.2005%</td></tr>
+    <tr><td>.pt 内收益率单位</td><td><code>units = annual_decimal_yield</code>（小数）</td><td>0.012005 表示 1.2005%</td></tr>
+    <tr><td>CSV 导出单位</td><td>百分数</td><td><b>已统一 ×100</b>，与曲线库一致</td></tr>
+    <tr><td>NPZ 导出单位</td><td>双份并存</td><td><code>yields</code>(小数) + <code>yields_percent</code>(百分数) + <code>units</code> 说明</td></tr>
+    <tr><td>因子标签</td><td>level / slope / curvature</td><td>利率水平 / 期限斜率 / 曲度</td></tr>
+    <tr><td>HJM 因子数</td><td>5（硬编码）</td><td>引擎脚本写死，不可配置</td></tr>
+    <tr><td>期限网格</td><td>360 点（1~360 月）</td><td>引擎统一输出网格</td></tr>
+  </table>
+
+  <h4>12.3 演进记录（已下线的旧路线）</h4>
+  <table>
+    <tr><th style="width:180px">旧能力</th><th style="width:110px">状态</th><th>说明</th></tr>
+    <tr><td>Svensson 6 参数曲线</td><td><span class="pill p-r">已删除</span></td>
+      <td>原 <code>prcp_esg_curve_point</code> 存 theta0~theta3/lambda1/lambda2 六参数，查询时还原。
+          2026-12-14 删列（含 <code>raw_data_json</code>），改为直接存 SPOT 点值。</td></tr>
+    <tr><td>自研 HJM / PCA 算法包</td><td><span class="pill p-r">已删除</span></td>
+      <td>Java 版自研链路（PCA 拟合 / HJM 生成 / 情景集生成）全部委托 citideepalm 引擎</td></tr>
+    <tr><td>「运行历史」页签</td><td><span class="pill p-r">已下线</span></td>
+      <td>桥接链路不写 <code>prcp_esg_run</code>，页面只剩旧链路僵尸记录</td></tr>
+    <tr><td>「分位数带」视图</td><td><span class="pill p-o">已隐藏</span></td>
+      <td>前端隐藏；后端 <code>quantile_band</code> 字段保留返回以维持两版结构一致</td></tr>
+    <tr><td>「缓存诊断」</td><td><span class="pill p-o">已下线</span></td><td><code>/esg/cache-info</code> 端点保留，页面未使用</td></tr>
+    <tr><td>6 张 PRCPALM 遗留表</td><td><span class="pill p-n">未使用</span></td>
+      <td>Java 版不引用，不在本文档 SQL 范围内</td></tr>
+  </table>
+</section>
+
+<!-- ==================== 13 ==================== -->
+<section id="s13">
+  <h3>13. 部署与配置</h3>
+
+  <h4>13.1 部署形态</h4>
+  <table>
+    <tr><th style="width:120px">层</th><th style="width:230px">位置</th><th>说明</th></tr>
+    <tr><td>后端</td><td><code>/home/almd/prcp-java/</code> · 端口 8008</td>
+      <td>Spring Boot fat jar，<code>prcp-app-1.0.0-SNAPSHOT.jar</code>（约 76 MB）</td></tr>
+    <tr><td>前端</td><td><code>/var/www/prcp-java/</code></td><td>Vue 构建产物（index.html + assets）</td></tr>
+    <tr><td>反向代理</td><td>Nginx <code>/prcp-java/</code></td><td>→ 127.0.0.1:8008；<code>proxy_read_timeout 120s</code></td></tr>
+    <tr><td>数据库</td><td><code>prcp_db</code> @ 43.143.253.186</td><td>MySQL 8.0</td></tr>
+    <tr><td>引擎仓库</td><td><code>/opt/citideepalm/repo</code></td><td>citideepalm 源码（git）</td></tr>
+    <tr><td>引擎 venv</td><td><code>/opt/citideepalm/venv/bin/python</code></td>
+      <td><b>必须</b>用此 python（含 torch/numpy），系统 python3 无 torch</td></tr>
+    <tr><td>桥接脚本</td><td><code>/opt/citideepalm/prcp_esg_bridge.py</code></td>
+      <td>由 <code>EsgBridgeScriptDeployer</code> 在启动时从 jar 内资源自动释放</td></tr>
+    <tr><td>工作目录</td><td><code>/opt/citideepalm/work/prcp-java/</code></td>
+      <td>CSV / .pt 中间产物，<b>迁移时必须一并搬运</b></td></tr>
+  </table>
+
+  <h4>13.2 配置项（application.yml）</h4>
+  <pre><span class="c">esg:</span>
+  repo:              <span class="k">${ESG_REPO:/opt/citideepalm/repo}</span>              <span class="c"># 引擎仓库根目录</span>
+  venv-python:       <span class="k">${ESG_VENV_PY:/opt/citideepalm/venv/bin/python}</span> <span class="c"># 带 torch 的 venv python</span>
+  bridge-script:     <span class="k">${ESG_BRIDGE_SCRIPT:/opt/citideepalm/prcp_esg_bridge.py}</span>
+  work-dir:          <span class="k">${ESG_WORK_DIR:/opt/citideepalm/work/prcp-java}</span>    <span class="c"># CSV / .pt 产物目录</span>
+  generate-timeout-sec: <span class="k">${ESG_GENERATE_TIMEOUT:600}</span>                <span class="c"># 引擎生成超时（秒）</span></pre>
+
+  <h4>13.3 桥接脚本子命令</h4>
+  <table>
+    <tr><th style="width:140px">子命令</th><th>用途与关键参数</th></tr>
+    <tr><td><code>export-csv</code></td><td>导出引擎输入 CSV —— <code>--source --out --rows-file</code></td></tr>
+    <tr><td><code>generate</code></td><td>调引擎生成 .pt —— <code>--csv --out --scenarios --seed [--initial-date] [--horizon-months]</code>。月步数非默认时写临时 config 传 <code>--config</code></td></tr>
+    <tr><td><code>probe</code></td><td>解析 .pt → JSON（shape / metadata / 抽检指标 / PCA）</td></tr>
+    <tr><td><code>analyze</code></td><td>四视图分析 —— <code>--pt [--curve-limit --month --scenario]</code></td></tr>
+    <tr><td><code>export</code></td><td>导出 CSV / NPZ —— <code>--pt --out-dir [--scenarios --months]</code></td></tr>
+  </table>
+</section>
+
+<!-- ==================== 14 ==================== -->
+<section id="s14">
+  <h3>14. SQL 脚本说明</h3>
+  <p class="lead">随本文档交付的 4 个 SQL 文件，均从生产库 mysqldump 直接导出，与线上结构完全一致。</p>
+
+  <table>
+    <tr>
+      <th style="width:60px">#</th><th style="width:250px">文件名</th><th style="width:90px">大小</th>
+      <th style="width:150px">内容</th><th>用途</th>
+    </tr>
+    <tr><td>1</td><td><code>sql/01_schema.sql</code></td><td>7.3 KB</td>
+      <td>5 张表 CREATE TABLE</td><td>环境初始化（建库建表）</td></tr>
+    <tr><td>2</td><td><code>sql/02_data_business.sql</code></td><td>72 KB</td>
+      <td>方案 / 情景包 / PCA / 运行历史 的 INSERT</td><td>业务基础数据（<b>核心交付</b>）</td></tr>
+    <tr><td>3</td><td><code>sql/03_data_curve_point_full.sql</code></td><td>25 MB</td>
+      <td>曲线点值全量（75,459 行）</td><td>完整还原曲线库</td></tr>
+    <tr><td>4</td><td><code>sql/04_data_curve_point_recent.sql</code></td><td>1.4 MB</td>
+      <td>曲线点值近 1 年（2025-01-01 起）</td><td><b>轻量替代</b>，演示/测试环境推荐</td></tr>
+  </table>
+
+  <h4>14.1 执行顺序</h4>
+  <pre><span class="c">-- ① 建表（5 张表）</span>
+mysql -u&lt;user&gt; -p &lt;db&gt; &lt; sql/01_schema.sql
+
+<span class="c">-- ② 业务基础数据（方案 + 情景包 + PCA + 运行历史）</span>
+mysql -u&lt;user&gt; -p &lt;db&gt; &lt; sql/02_data_business.sql
+
+<span class="c">-- ③ 曲线点值（二选一）</span>
+mysql -u&lt;user&gt; -p &lt;db&gt; &lt; sql/04_data_curve_point_recent.sql   <span class="c"># 轻量（推荐）</span>
+<span class="c">-- 或</span>
+mysql -u&lt;user&gt; -p &lt;db&gt; &lt; sql/03_data_curve_point_full.sql    <span class="c"># 全量</span></pre>
+
+  <div class="note danger">
+    <b>导入 02 后必须同步搬运 .pt 文件。</b><code>prcp_esg_bridge_package.market_pt_path</code>
+    指向服务器绝对路径（如 <code>/opt/citideepalm/work/prcp-java/gen_afc643cf/hjm_5f_24m_50.pt</code>）。
+    只导 SQL 而不搬文件，结果分析的图②③④ 与情景下载功能<b>将不可用</b>。
+    目标环境的 <code>ESG_WORK_DIR</code> 路径需与库中记录一致，否则需同步 UPDATE 路径字段。
+  </div>
+
+  <h4>14.2 关于「情景生成保留一个」</h4>
+  <p>按要求，导出前已将 <code>prcp_esg_bridge_package</code> 从 <b>15 个包清理为 1 个</b>
+     （保留 <code>BRG_74319e1650c1</code>：50 情景 × 24 月 × 360 期限，seed 20261012），
+     同步清理 <code>prcp_esg_bridge_pca</code>（8,006 → 540 行），
+     并清理磁盘工作目录（78 MB → 2.1 MB，只保留对应的一个 <code>gen_afc643cf/</code>）。
+     清理前已全量备份至 <code>/home/almd/prcp_backup/esg_before_pack_cleanup_20261215_085944.sql</code>（26 MB）。</p>
+
+  <h4>14.3 脚本内容预览</h4>
+  <pre><span class="c">-- 01_schema.sql 片段（prcp_esg_curve_point）</span>
+<span class="k">CREATE TABLE</span> `prcp_esg_curve_point` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `curve_date` date NOT NULL,
+  `source` varchar(16) NOT NULL,
+  `description` varchar(255) DEFAULT NULL,
+  `is_deleted` tinyint(1) NOT NULL DEFAULT '0',
+  `created_by` bigint DEFAULT NULL,
+  `updated_by` bigint DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `curve_type` varchar(16) NOT NULL DEFAULT 'SPOT',
+  `tenor_months` int DEFAULT NULL,
+  `spot_percent` decimal(20,9) DEFAULT NULL,
+  `quote_convention` varchar(128) DEFAULT NULL,
+  `source_file` varchar(255) DEFAULT NULL,
+  `source_sha256` char(64) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_curve_date_source` (`curve_date`,`source`),
+  KEY `idx_type_date` (`curve_type`,`curve_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  COMMENT='中债国债即期曲线点值表 (曲线日 × 期限 × 即期收益率, SPOT 口径)';</pre>
+</section>
+
+<!-- ==================== 15 ==================== -->
+<section id="s15">
+  <h3>15. 口径声明与风险提示</h3>
+
+  <div class="note danger">
+    <b>研究用途声明（对外汇报必须保留）</b><br>
+    本系统产出的情景包由 citideepalm HJM 引擎生成，引擎 metadata 固定声明：
+    <code>production_approved = false</code>（未通过生产口径审批）、
+    <code>real_bank_accepted = false</code>（未被真实银行验收）、
+    <code>quote_convention = UNCONFIRMED</code>（报价口径未确认）、
+    <code>scenario_use = strategy research; not physical probability calibration</code>
+    （策略研究用途，非物理概率校准）。<br>
+    <b>各情景同概率，不代表发生概率，不可直接当作概率加权结果使用。</b>
+  </div>
+
+  <h4>15.1 已识别风险与限制</h4>
+  <table>
+    <tr><th style="width:180px">风险点</th><th style="width:100px">等级</th><th>说明与缓解</th></tr>
+    <tr><td>报价口径未确认</td><td><span class="pill p-r">高</span></td>
+      <td>引擎按「percent / 100 视为连续即期」处理，<b>未经市场报价机构确认</b>。
+          对外使用前需与估值口径核对。</td></tr>
+    <tr><td>情景非概率分布</td><td><span class="pill p-r">高</span></td>
+      <td>50 条情景等概率采样，不是概率分布。不能直接做期望值/分位数加权。</td></tr>
+    <tr><td>文件与库分离</td><td><span class="pill p-o">中</span></td>
+      <td>路径数据在 .pt 文件，库中仅指针。文件丢失 = 功能不可用。迁移必须同步搬运。</td></tr>
+    <tr><td>无运行留痕</td><td><span class="pill p-o">中</span></td>
+      <td>Java 版生成不写 <code>prcp_esg_run</code>（与 Python 版行为不一致）。
+          当前只能通过包记录的 <code>scheme_id</code> 间接追溯。</td></tr>
+    <tr><td>月步数影响可比性</td><td><span class="pill p-o">中</span></td>
+      <td>不同 <code>horizon_months</code> 的包 shape 不同（24 月 → 25，36 月 → 37）。
+          跨包对比分析前需确认月数一致。</td></tr>
+    <tr><td>因子数不可配</td><td><span class="pill p-n">低</span></td>
+      <td>引擎硬编码 5 因子，方案层无法调整。已从列表隐藏该列避免误导。</td></tr>
+    <tr><td>样本外极端市场</td><td><span class="pill p-n">低</span></td>
+      <td>PCA 因子基于历史标定区间拟合，流动性危机等极端情形可能失真。</td></tr>
+    <tr><td>遗留表未清理</td><td><span class="pill p-n">低</span></td>
+      <td>6 张 PRCPALM 遗留表 + 4 条软删方案仍在库中，不影响功能，建议后续归档。</td></tr>
+  </table>
+
+  <h4>15.2 后续建议</h4>
+  <ol>
+    <li><b>补运行留痕</b> —— 给 Java 版桥接生成补写 <code>prcp_esg_run</code>，与 Python 版行为对齐</li>
+    <li><b>包列表补月数列</b> —— 当前列表不展示月步数，跨包对比时易混淆</li>
+    <li><b>报价口径确认</b> —— 与中债/估值团队确认连续复利约定，回写 <code>quote_convention</code></li>
+    <li><b>遗留表归档</b> —— 6 张未使用表与 4 条软删方案移入归档库或清理</li>
+    <li><b>曲线采集常态化</b> —— 曲线库当前截止 2025-12-31，需建立月度增量 ETL</li>
+  </ol>
+
+  <footer>
+    ESG 场景工厂 · 需求与设计说明书 v1.0 · 2026-12-15<br>
+    文档内容取自 PRCP-Java <code>3c53dd0</code> / prcp-vue <code>c0f0818</code> 与生产库实际状态
+  </footer>
+</main>
+</div>
+</body>
+</html>
