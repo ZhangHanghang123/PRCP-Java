@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
  * <ul>
  *   <li>id - 主键 {scheme_code}_{YYYYMM}, 例 GLOBAL_202601</li>
  *   <li>schemeId / schemeCode - 方案 ID 与编码 (scheme_code='GLOBAL' 表示全行通用)</li>
- *   <li>periodMonth - 月份 (存当月 1 号)</li>
+ *   <li>periodMonth - 月份 (前端输入, 非持久化) / periodMonthDate - 月份 (落库, 当月 1 号)</li>
  *   <li>operatingCost - 运营成本值 (元/月)</li>
  *   <li>operatingCostRatio - 运营成本比例 (小数, 0.05 = 5%)</li>
  *   <li>isDeleted - 软删除标记</li>
@@ -44,9 +44,16 @@ public class OperatingCostEntity {
     @TableField("scheme_code")
     private String schemeCode;
 
-    /** 月份（当月 1 号） */
+    /**
+     * 月份（前端输入，允许 yyyy-MM / yyyy-MM-dd / yyyyMM）
+     * <p>非持久化字段：由 Service 归一化后写入 periodMonthDate。</p>
+     */
+    @TableField(exist = false)
+    private String periodMonth;
+
+    /** 月份（当月 1 号，落库字段） */
     @TableField("period_month")
-    private LocalDate periodMonth;
+    private LocalDate periodMonthDate;
 
     /** 运营成本值（元/月） */
     @TableField("operating_cost")

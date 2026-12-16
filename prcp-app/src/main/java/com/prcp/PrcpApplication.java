@@ -36,6 +36,7 @@ import org.springframework.boot.web.servlet.support.SpringBootServletInitializer
     "com.prcp.business.params.nsfr",
     "com.prcp.business.params.roe",
     "com.prcp.business.params.eve",
+    "com.prcp.business.params.operatingcost",
     "com.prcp.framework.**.mapper"
 })
 public class PrcpApplication extends SpringBootServletInitializer {

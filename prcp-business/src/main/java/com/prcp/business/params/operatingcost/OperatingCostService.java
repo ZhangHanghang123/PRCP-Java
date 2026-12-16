@@ -181,11 +181,12 @@ public class OperatingCostService extends ServiceImpl<OperatingCostMapper, Opera
      */
     @Transactional
     public R<Map<String, Object>> create(OperatingCostEntity e) {
-        if (e.getPeriodMonth() == null) throw BizException.badRequest("月份不能为空");
+        if (e.getPeriodMonth() == null || e.getPeriodMonth().isEmpty())
+            throw BizException.badRequest("月份不能为空");
 
-        // 月份归一化：取当月 1 号
-        LocalDate pm = e.getPeriodMonth().withDayOfMonth(1);
-        e.setPeriodMonth(pm);
+        // 月份归一化：接受 yyyy-MM / yyyy-MM-dd / yyyyMM，统一取当月 1 号
+        LocalDate pm = normalizeMonth(e.getPeriodMonth());
+        e.setPeriodMonthDate(pm);
 
         String schemeCode = (e.getSchemeCode() == null || e.getSchemeCode().isEmpty())
                 ? GLOBAL_SCHEME : e.getSchemeCode().trim();
