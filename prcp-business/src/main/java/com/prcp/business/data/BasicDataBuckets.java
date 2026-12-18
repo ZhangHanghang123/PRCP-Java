@@ -10,67 +10,76 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 共享期限桶定义（v3 改造 2026-09-18）
+ * 共享期限桶定义（v4 改造 2026-12-17）
  *
- * 新结构（64 桶）：
+ * 新结构（66 桶）：
  *   5 年内按月      60 桶：m1, m2, ..., m60
- *   长端固定桶      4 桶：y10, y15, y20, y30
+ *   长端固定桶      5 桶：y10, y15, y20, y25, y30
+ *   兜底桶          1 桶：other（未分类）
  *
  * 与 Python 版 backend/app/services/buckets.py 完全对齐
  *   - KEYS / NAMES / ORIG_COLS / REM_COLS
  *   - YEAR1_KEYS..YEAR5_KEYS / LONG_KEYS 分组常量
  *   - origColsSql / remColsSql / allColsSql 拼接 SELECT 列片段
  *
- * 变更点：
+ * 变更点（v4）：
  *   - 5 年内全部按月拆分（m1~m60）
  *   - 删除 y1（因 m12 = 12 月 = 1Y）
- *   - 长端固定 y10/y15/y20/y30 不变
+ *   - 从 64 桶补齐到 66 桶：新增 y25（25 年档）+ other（未分类兜底）
+ *   - 起因：prcp_data_basic 早已按 citideepalm T0 工作簿存 66 桶（含 y25/other），
+ *     引擎只读 64 桶会导致 T0 落在 y25/other 的金额被丢弃
  */
 public final class BasicDataBuckets {
 
     private BasicDataBuckets() {}
 
-    /** 64 桶 key 列表：m1, m2, ..., m60, y10, y15, y20, y30 */
+    /** 66 桶 key 列表：m1, m2, ..., m60, y10, y15, y20, y25, y30, other */
     public static List<String> keys() {
-        List<String> k = new ArrayList<>(64);
+        List<String> k = new ArrayList<>(66);
         for (int i = 1; i <= 60; i++) k.add("m" + i);
-        k.add("y10"); k.add("y15"); k.add("y20"); k.add("y30");
+        k.add("y10"); k.add("y15"); k.add("y20"); k.add("y25"); k.add("y30"); k.add("other");
         return Collections.unmodifiableList(k);
     }
 
-    /** 64 桶 key 不可变列表（与 keys() 等价，常量形式） */
+    /** 66 桶 key 不可变列表（与 keys() 等价，常量形式） */
     public static final List<String> KEYS = Collections.unmodifiableList(keys());
 
-    /** 显示名映射：m1 -> "1M", m12 -> "12M", y10 -> "10Y" */
+    /** 显示名映射：m1 -> "1M", m12 -> "12M", y10 -> "10Y", other -> "其他" */
     public static final Map<String, String> NAMES;
     static {
         Map<String, String> m = new LinkedHashMap<>();
         for (String k : keys()) {
-            m.put(k, k.startsWith("m") ? k.substring(1) + "M" : k.substring(1) + "Y");
+            if (k.equals("other")) {
+                m.put(k, "其他");
+            } else if (k.startsWith("m")) {
+                m.put(k, k.substring(1) + "M");
+            } else {
+                m.put(k, k.substring(1) + "Y");
+            }
         }
         NAMES = Collections.unmodifiableMap(m);
     }
 
-    /** 64 个原始期限列：orig_m1, orig_m2, ..., orig_y30 */
+    /** 66 个原始期限列：orig_m1, orig_m2, ..., orig_other */
     public static final List<String> ORIG_COLS;
     static {
-        List<String> c = new ArrayList<>(64);
+        List<String> c = new ArrayList<>(66);
         for (String k : keys()) c.add("orig_" + k);
         ORIG_COLS = Collections.unmodifiableList(c);
     }
 
-    /** 64 个剩余期限列：rem_m1, rem_m2, ..., rem_y30 */
+    /** 66 个剩余期限列：rem_m1, rem_m2, ..., rem_other */
     public static final List<String> REM_COLS;
     static {
-        List<String> c = new ArrayList<>(64);
+        List<String> c = new ArrayList<>(66);
         for (String k : keys()) c.add("rem_" + k);
         REM_COLS = Collections.unmodifiableList(c);
     }
 
-    /** 全 128 个桶列（orig + rem） */
+    /** 全 132 个桶列（orig + rem） */
     public static final List<String> ALL_BUCKET_COLS;
     static {
-        List<String> c = new ArrayList<>(128);
+        List<String> c = new ArrayList<>(132);
         c.addAll(ORIG_COLS);
         c.addAll(REM_COLS);
         ALL_BUCKET_COLS = Collections.unmodifiableList(c);
@@ -82,7 +91,7 @@ public final class BasicDataBuckets {
     public static final Set<String> YEAR3_KEYS = Collections.unmodifiableSet(rangeMonths(25, 37));
     public static final Set<String> YEAR4_KEYS = Collections.unmodifiableSet(rangeMonths(37, 49));
     public static final Set<String> YEAR5_KEYS = Collections.unmodifiableSet(rangeMonths(49, 61));
-    public static final Set<String> LONG_KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList("y10", "y15", "y20", "y30")));
+    public static final Set<String> LONG_KEYS = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList("y10", "y15", "y20", "y25", "y30", "other")));
 
     private static Set<String> rangeMonths(int fromInclusive, int toExclusive) {
         Set<String> s = new LinkedHashSet<>();
@@ -101,7 +110,7 @@ public final class BasicDataBuckets {
 
     /**
      * 生成 SELECT 中 orig_* 列片段，可带表别名前缀（如 "d."）
-     *   cols = origColsSql("d.")  →  "d.orig_m1, d.orig_m2, ..., d.orig_y30"
+     *   cols = origColsSql("d.")  →  "d.orig_m1, d.orig_m2, ..., d.orig_other"
      */
     public static String origColsSql(String prefix) {
         StringBuilder sb = new StringBuilder();
@@ -127,7 +136,7 @@ public final class BasicDataBuckets {
         return origColsSql(prefix) + ", " + remColsSql(prefix);
     }
 
-    /** 拼接 SELECT 全部元数据 + 64 桶（驼峰别名）+ 7 度量（用表别名 d.） */
+    /** 拼接 SELECT 全部元数据 + 66 桶（驼峰别名）+ 7 度量（用表别名 d.） */
     public static String buildSelectColumns() {
         StringBuilder sb = new StringBuilder();
         sb.append("d.id, d.data_date AS dataDate, d.coa_node_id AS coaNodeId,")

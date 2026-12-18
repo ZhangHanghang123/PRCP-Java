@@ -25,12 +25,12 @@ import java.util.*;
 import java.util.stream.Collectors;
 
 /**
- * <p>基础数据 Service (PRCP 64 桶 + 4 期限桶 + 7 度量)</p>
+ * <p>基础数据 Service (PRCP 66 桶 + 4 期限桶 + 7 度量)</p>
  *
  * <p>核心职责:
  * <ol>
  *   <li>列表查询 (按方案/节点/日期/类别/关键字)</li>
- *   <li>按方案二维矩阵 (节点 × 64 桶 + 大类汇总)</li>
+ *   <li>按方案二维矩阵 (节点 × 66 桶 + 大类汇总)</li>
  *   <li>Upsert (4 元组唯一键 + 自动补节点元数据)</li>
  *   <li>逻辑删除 (单/批量)</li>
  *   <li>Excel 145 列宽表导出</li>
@@ -40,8 +40,8 @@ import java.util.stream.Collectors;
  *
  * <p>关键约定:
  * <ul>
- *   <li>桶维度: m1..m60 (60 月) + y10/y15/y20/y30 (10/15/20/30 年) = 64 桶</li>
- *   <li>期限类型: orig (原始期限) + rem (剩余期限) = 128 桶</li>
+ *   <li>桶维度: m1..m60 (60 月) + y10/y15/y20/y25/y30/other (10/15/20/25/30 年 + 未分类) = 66 桶</li>
+ *   <li>期限类型: orig (原始期限) + rem (剩余期限) = 132 桶</li>
  *   <li>度量: asf_rsf/hqla_factor/current_balance/avg_balance/weighted_rate/interest_amount/risk_weight</li>
  *   <li>唯一约束: (coaNodeId, dataDate, dateOffset, offsetUnit)</li>
  *   <li>软删除: is_deleted=1</li>
@@ -65,7 +65,7 @@ public class BasicDataService {
     /**
      * <p>列表查询 (按方案/节点/日期/类别/关键字过滤)</p>
      *
-     * <p>返回全 64 桶 + 7 度量 + 节点元数据; 任意过滤参数为空都视为不限制</p>
+     * <p>返回全 66 桶 + 7 度量 + 节点元数据; 任意过滤参数为空都视为不限制</p>
      *
      * @param schemeId  方案 ID (可选)
      * @param coaNodeId 节点 ID (可选)
@@ -74,7 +74,7 @@ public class BasicDataService {
      * @param dataDate  精确数据日期 yyyy-MM-dd (可选)
      * @param category  大类 (资产/负债/权益/其他, 可选)
      * @param nodeKw    节点关键字 (匹配 code/name, 可选)
-     * @return 行 Map 列表, 每行含 64 桶 (orig/rem) + 7 度量
+     * @return 行 Map 列表, 每行含 66 桶 (orig/rem) + 7 度量
      */
     public R<List<Map<String, Object>>> list(Long schemeId, Long coaNodeId, String startDate, String endDate,
                                               String dataDate, String category, String nodeKw) {
@@ -97,7 +97,7 @@ public class BasicDataService {
     /**
      * <p>按方案 × 单日的二维矩阵查询 (对齐 Python basic.py by-scheme-matrix)</p>
      *
-     * <p>输出 nodes (方案下所有节点), matrix[nodeId] (7 度量 + 64 桶 orig/rem), categories (按 L1 大类汇总)</p>
+     * <p>输出 nodes (方案下所有节点), matrix[nodeId] (7 度量 + 66 桶 orig/rem), categories (按 L1 大类汇总)</p>
      *
      * @param schemeId    方案 ID (必填)
      * @param dataDate    数据日期 yyyy-MM-dd (必填)
@@ -246,7 +246,7 @@ public class BasicDataService {
     }
 
     /**
-     * <p>矩阵: 节点 × 桶 (按月分桶全 64 + 4), 含 7 度量</p>
+     * <p>矩阵: 节点 × 桶 (按月分桶全 66), 含 7 度量</p>
      *
      * <p>前端按 buckets 顺序横展: m1..m60 + y10/y15/y20/y30</p>
      *
@@ -255,7 +255,7 @@ public class BasicDataService {
      * @return R.ok(Map.of("buckets"/"dates"/"rows"/"totalRows", ...))
      */
     public R<Map<String, Object>> matrix(Long schemeId, String dataDate) {
-        // 用全 64 桶（m1..m60 + y10/15/20/30）替代 8 代表桶
+        // 用全 66 桶（m1..m60 + y10/15/20/25/30/other）替代 8 代表桶
         List<Map<String, Object>> raw = mapper.matrix(schemeId, emptyToNull(dataDate), BUCKET_KEYS);
         Map<String, Map<String, Object>> rowMap = new LinkedHashMap<>();
         Set<String> dateSet = new LinkedHashSet<>();

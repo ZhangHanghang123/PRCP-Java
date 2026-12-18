@@ -8,11 +8,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * <p>Mapper: prcp_data_basic 表的 SQL 访问层 (基础数据 64+64 桶结构)</p>
+ * <p>Mapper: prcp_data_basic 表的 SQL 访问层 (基础数据 66+66 桶结构)</p>
  *
  * <p>主要 SQL 操作:
  * <ul>
- *   <li>list - 列表查询 (带方案/日期/类别/关键词过滤, 全 64 桶 + 7 度量)</li>
+ *   <li>list - 列表查询 (带方案/日期/类别/关键词过滤, 全 66 桶 + 7 度量)</li>
  *   <li>dates - 可用日期 (带方案过滤)</li>
  *   <li>matrix - 矩阵查询 (节点 × 桶 + 7 度量)</li>
  *   <li>findId - upsert 前检查 4 元组是否存在</li>
@@ -24,7 +24,7 @@ import java.util.Map;
  * </ul>
  * </p>
  *
- * <p>桶结构: orig_m1..m60 + orig_y10/y15/y20/y30 + rem_m1..m60 + rem_y10/y15/y20/y30 (共 128 桶)</p>
+ * <p>桶结构: orig_m1..m60 + orig_y10/y15/y20/y25/y30/orig_other + rem_m1..m60 + rem_y10/y15/y20/y25/y30/rem_other (共 132 桶)</p>
  * <p>列由 BasicDataBuckets 动态生成, 与 Python 版 buckets.py 完全对齐</p>
  * <p>7 度量字段: asf_rsf / hqla_factor / current_balance / avg_balance / weighted_rate / interest_amount / risk_weight</p>
  * <p>4 元组唯一键: (coa_node_id, data_date, date_offset, offset_unit)</p>
@@ -37,7 +37,7 @@ public interface BasicDataMapper {
 
     /**
      * <p>列表查询 (带方案/日期/类别/关键词过滤)</p>
-     * <p>SELECT 全 64 桶 orig + 64 桶 rem + 7 度量字段</p>
+     * <p>SELECT 全 66 桶 orig + 66 桶 rem + 7 度量字段</p>
      */
     String LIST_COLUMNS = "d.id, d.data_date AS dataDate, d.coa_node_id AS coaNodeId,"
         + " d.node_code AS nodeCode, d.node_name AS nodeName,"
@@ -60,7 +60,7 @@ public interface BasicDataMapper {
      * @param category 类别 ASSET/LIABILITY/EQUITY/OFF_BALANCE (可选)
      * @param nodeKw 节点编码/名称模糊搜索 (可选)
      * @param buckets 桶列表 (例 ["m1","m3","y10"])
-     * @return 数据行列表 (含全 128 桶别名), 最多 1000 条
+     * @return 数据行列表 (含全 132 桶别名), 最多 1000 条
      */
     @Select({
         "<script>",
@@ -186,7 +186,7 @@ public interface BasicDataMapper {
     Map<String, Object> selectNodeMeta(@Param("nodeId") Long nodeId);
 
     /**
-     * <p>by-scheme-matrix 数据查询常量: coa_node_id + 7 度量 + 全 64 桶 orig + 全 64 桶 rem</p>
+     * <p>by-scheme-matrix 数据查询常量: coa_node_id + 7 度量 + 全 66 桶 orig + 全 66 桶 rem</p>
      */
     String BSM_COLUMNS = "d.coa_node_id AS coaNodeId,"
         + " d.asf_rsf AS asfRsf, d.hqla_factor AS hqlaFactor,"

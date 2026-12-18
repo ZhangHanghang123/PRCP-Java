@@ -16,13 +16,13 @@ import java.util.Map;
  *
  * <p>详细说明:
  * <ul>
- *   <li>业务背景: 银行经营分析的核心数据源, 每行 = 1 个 (方案/节点/日期/类别) 4 元组, 含 64 个期限桶 + 7 个度量</li>
+ *   <li>业务背景: 银行经营分析的核心数据源, 每行 = 1 个 (方案/节点/日期/类别) 4 元组, 含 66 个期限桶 + 7 个度量</li>
  *   <li>核心端点:
  *     <ul>
  *       <li>list — 列表 (scheme/coaNode/start/end/date/category/nodeKw 过滤)</li>
  *       <li>matrix / by-scheme-matrix — 节点 × 桶 透视 (8 代表桶 + 7 度量)</li>
  *       <li>dates — 可用数据日期列表</li>
- *       <li>upsert — 保存 (4 元组 + 64 桶 + 7 度量 + 自动补节点元数据)</li>
+ *       <li>upsert — 保存 (4 元组 + 66 桶 + 7 度量 + 自动补节点元数据)</li>
  *       <li>delete / delete-batch — 逻辑删除 (is_deleted=1)</li>
  *       <li>export-xlsx — 导出 145 列宽表 (4 行表头 + 冻结 + 着色)</li>
  *       <li>import-xlsx / preview-xlsx — 导入 xlsx (multipart + 错误清单 / dryRun)</li>
@@ -59,7 +59,7 @@ public class BasicDataController {
      *        category  (String, optional) - 类别
      *        nodeKw    (String, optional) - 节点编码/名称模糊搜索
      *
-     * Response: R.ok(List&lt;Map&gt;) 含 4 元组 + 64 桶 + 7 度量
+     * Response: R.ok(List&lt;Map&gt;) 含 4 元组 + 66 桶 + 7 度量
      * </pre>
      *
      * @param schemeId  方案 ID (可选)
@@ -149,16 +149,16 @@ public class BasicDataController {
     }
 
     /**
-     * <p>保存基础数据 (upsert, 4 元组 + 64 桶 + 7 度量, 自动补节点元数据)</p>
+     * <p>保存基础数据 (upsert, 4 元组 + 66 桶 + 7 度量, 自动补节点元数据)</p>
      *
      * <pre>
      * POST /basic-data/upsert
-     * Body: {schemeId, coaNodeId, dataDate, category, m1~m60, y10, y15, y20, y30, ...}
+     * Body: {schemeId, coaNodeId, dataDate, category, m1~m60, y10, y15, y20, y25, y30, other, ...}
      *
      * Response: R.ok(持久化结果)
      * </pre>
      *
-     * @param body 请求体 (含 4 元组 + 64 桶 + 7 度量)
+     * @param body 请求体 (含 4 元组 + 66 桶 + 7 度量)
      * @return R.ok(upsert 结果)
      */
     @PostMapping("/upsert")
