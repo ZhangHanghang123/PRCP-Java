@@ -407,6 +407,10 @@ public class SimService {
             resp.put("unit", "%");
             resp.put("amount_unit", null);
             resp.put("remark", null);
+            // 浮动范围: 默认不限制
+            resp.put("float_type", 0);
+            resp.put("float_value", null);
+            resp.put("float_unit", null);
             return resp;
         }
         resp.put("exists", true);
@@ -420,6 +424,10 @@ public class SimService {
         resp.put("unit", g.getOrDefault("unit", "%"));
         resp.put("amount_unit", g.get("amountUnit"));
         resp.put("remark", g.get("remark"));
+        // 浮动范围 (框住未来业务浮动幅度)
+        resp.put("float_type", intOf(g.get("floatType"), 0));
+        resp.put("float_value", g.get("floatValue"));
+        resp.put("float_unit", g.get("floatUnit"));
         return resp;
     }
 
@@ -432,6 +440,10 @@ public class SimService {
         resp.put("unit", "%");
         resp.put("amount_unit", null);
         resp.put("remark", null);
+        // 浮动范围: 默认不限制
+        resp.put("float_type", 0);
+        resp.put("float_value", null);
+        resp.put("float_unit", null);
         return resp;
     }
 
@@ -730,6 +742,45 @@ public class SimService {
         String amountUnit = body.get("amount_unit") == null ? null : body.get("amount_unit").toString();
         String remark = body.get("remark") == null ? null : body.get("remark").toString();
 
+        // ── 浮动范围: 0=不限制; 1=浮动比例; 2=绝对金额 (必须指定单位) ──
+        // 对位 Python routers/sim.py 817-835 的校验口径
+        int floatType = intOf(body.get("float_type"), 0);
+        if (floatType < 0 || floatType > 2)
+            throw BizException.badRequest("float_type 必须 0~2 (0=不限制, 1=浮动比例, 2=绝对金额)");
+        BigDecimal floatValue = null;
+        String floatUnit = null;
+        {
+            Object fvRaw = body.get("float_value");
+            if (fvRaw != null && !fvRaw.toString().trim().isEmpty()) {
+                try {
+                    floatValue = new BigDecimal(fvRaw.toString().trim());
+                } catch (Exception e) {
+                    throw BizException.badRequest("float_value 必须是数字");
+                }
+            }
+            Object fuRaw = body.get("float_unit");
+            floatUnit = fuRaw == null ? null : fuRaw.toString().trim();
+            if (floatUnit != null && floatUnit.isEmpty()) floatUnit = null;
+        }
+        if (floatType == 0) {
+            // 不限制: 强制清空数值与单位
+            floatValue = null;
+            floatUnit = null;
+        } else if (floatType == 1) {
+            floatUnit = null;                       // 比例型无单位
+            if (floatValue != null && floatValue.signum() < 0)
+                throw BizException.badRequest("浮动比例不能为负");
+            if (floatValue == null || floatValue.signum() <= 0)
+                floatValue = null;                  // <=0 视为不限制
+        } else {                                   // == 2 绝对金额
+            if (floatValue != null && floatValue.signum() > 0 && floatUnit == null)
+                floatUnit = "WAN";                  // 默认万元
+            if (floatValue == null || floatValue.signum() <= 0) {
+                floatValue = null;
+                floatUnit = null;                   // <=0 视为不限制
+            }
+        }
+
         SimNodeConfig cfg = nodeConfigMapper.selectById(cfgId);
         if (cfg == null) throw BizException.notFound("节点配置不存在");
 
@@ -738,14 +789,15 @@ public class SimService {
         if (existing != null) {
             growthId = ((Number) existing.get("id")).longValue();
             growthConfigMapper.updateOne(growthId, growthType, y[0], y[1], y[2], y[3], y[4],
-                    unit, amountUnit, remark, uid());
+                    unit, amountUnit, remark, floatType, floatValue, floatUnit, uid());
         } else {
             SimScheme scheme = schemeMapper.selectById(cfg.getSchemeId());
             growthConfigMapper.insertOne(cfgId, cfg.getSchemeId(),
                     scheme == null ? null : scheme.getSchemeCode(),
                     scheme == null ? null : scheme.getSchemeName(),
                     cfg.getCoaNodeId(), cfg.getCoaNodeCode(), null,
-                    growthType, y[0], y[1], y[2], y[3], y[4], unit, amountUnit, remark, uid());
+                    growthType, y[0], y[1], y[2], y[3], y[4], unit, amountUnit, remark,
+                    floatType, floatValue, floatUnit, uid());
             Map<String, Object> after = growthConfigMapper.findByConfigId(cfgId);
             growthId = after == null ? null : ((Number) after.get("id")).longValue();
         }
@@ -754,6 +806,9 @@ public class SimService {
         resp.put("config_id", cfgId);
         resp.put("growth_id", growthId);
         resp.put("growth_type", growthType);
+        resp.put("float_type", floatType);
+        resp.put("float_value", floatValue);
+        resp.put("float_unit", floatUnit);
         return R.ok(resp);
     }
 

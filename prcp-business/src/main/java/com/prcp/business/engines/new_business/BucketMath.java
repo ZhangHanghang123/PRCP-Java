@@ -296,12 +296,64 @@ public final class BucketMath {
      */
     public static Map<String, BigDecimal> computeMonthNewV2(int growthType, BigDecimal yearTarget,
                                                             BigDecimal rhythmWeight, BigDecimal release) {
+        return computeMonthNewV2(growthType, yearTarget, rhythmWeight, release,
+                0, null, null, null);
+    }
+
+    /**
+     * <p>步骤 2 (含浮动范围约束): 算当月投放 (add/release/month_new)</p>
+     *
+     * <p><b>浮动范围</b> (框住未来业务浮动幅度, 对位 Python engine.py 485-505):<br>
+     * 约束对象 = <b>当月净投放额 add</b> (可正可负, 负数 = 缩表), 上下浮动对称受限:<br>
+     * <ul>
+     *   <li>浮动比例 (floatType=1): {@code |add| ≤ |baseBalance| × floatValue%}</li>
+     *   <li>绝对金额 (floatType=2): {@code |add| ≤ floatValue × floatUnitScale}</li>
+     * </ul>
+     * 超限时截断到 ±上限; floatValue 为空或 ≤0 → 不限制 (存量方案行为不变)。</p>
+     *
+     * @param growthType   增长方式 1..4
+     * @param yearTarget   当年目标增量 (元)
+     * @param rhythmWeight 当月节奏权重 (%)
+     * @param release      当月到期释放 (元) = 上月末 rem_m1
+     * @param floatType    浮动范围类型 0=不限制 1=浮动比例 2=绝对金额
+     * @param floatValue   浮动范围值 (比例%或金额), null/≤0 表示不限制
+     * @param floatUnitScale 浮动金额单位换算系数 (WAN=1e4, YI=1e8), floatType=2 生效
+     * @param baseBalance  上月末该节点余额 (元), floatType=1 时作为浮动基数
+     * @return Map: {add, release, month_new}
+     */
+    public static Map<String, BigDecimal> computeMonthNewV2(int growthType, BigDecimal yearTarget,
+                                                            BigDecimal rhythmWeight, BigDecimal release,
+                                                            int floatType, BigDecimal floatValue,
+                                                            BigDecimal floatUnitScale,
+                                                            BigDecimal baseBalance) {
         BigDecimal yt = yearTarget == null ? BigDecimal.ZERO : yearTarget;
         BigDecimal rw = rhythmWeight == null ? BigDecimal.ZERO : rhythmWeight;
         BigDecimal rel = release == null ? BigDecimal.ZERO : release;
 
         // 固定年增量按节奏权重分摊到月 (Σw = 100 → 全年合计 = year_target)
         BigDecimal add = yt.multiply(rw).divide(BigDecimal.valueOf(100), SCALE, RoundingMode.HALF_UP);
+
+        // ── 浮动范围约束: 限制当月净投放额 (上下对称) ──
+        // floatType: 0=不限制 1=浮动比例 2=绝对金额
+        if ((floatType == 1 || floatType == 2) && floatValue != null
+                && floatValue.signum() > 0) {
+            BigDecimal cap;
+            if (floatType == 1) {
+                // 浮动比例: |baseBalance| × floatValue%
+                BigDecimal base = baseBalance == null ? BigDecimal.ZERO : baseBalance;
+                cap = base.abs().multiply(floatValue)
+                        .divide(BigDecimal.valueOf(100), SCALE, RoundingMode.HALF_UP);
+            } else {
+                // 绝对金额: floatValue × floatUnitScale
+                BigDecimal scale = floatUnitScale == null
+                        ? UNIT_SCALE_BY_UNIT.getOrDefault("WAN", new BigDecimal("10000"))
+                        : floatUnitScale;
+                cap = floatValue.multiply(scale);
+            }
+            if (cap.signum() > 0 && add.abs().compareTo(cap) > 0) {
+                add = add.signum() < 0 ? cap.negate() : cap;
+            }
+        }
 
         // 按增长方式名称判定: 1/2 含「目标」→ 回补到期; 3/4 → 不回补
         BigDecimal monthNew = TARGET_GROWTH_TYPES.contains(growthType) ? rel.add(add) : add;

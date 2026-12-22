@@ -176,6 +176,13 @@ public class NewBusinessEngine extends EngineBase {
         BigDecimal unitScale = new BigDecimal("10000");
         /** 12 个月节奏权重 (和为 100) */
         List<BigDecimal> rhythmWeights = BucketMath.defaultLinearWeights();
+        // ===== 浮动范围 (框住未来业务浮动幅度) =====
+        /** 浮动范围类型 0=不限制 1=浮动比例 2=绝对金额 */
+        int floatType = 0;
+        /** 浮动范围值 (比例%或金额), null 表示不限制 */
+        BigDecimal floatValue;
+        /** 浮动金额单位换算系数 (WAN=1e4, YI=1e8) */
+        BigDecimal floatUnitScale = new BigDecimal("10000");
 
         // ===== v2.4 新增: 完整 60 月到期排期 =====
         /** 完整排期容器 (绝对到期月 → 累计投放落点) */
@@ -229,7 +236,12 @@ public class NewBusinessEngine extends EngineBase {
      */
     private List<Map<String, Object>> loadLeafNodes(NamedParameterJdbcTemplate jdbc, Long schemeId, Long coaSchemeId, LocalDate baseDate) {
         String sql = "SELECT n.id AS coa_node_id, n.node_code, n.node_name, n.node_level, n.parent_id, n.path,"
-                + "       c.id AS cfg_id, c.annual_growth_rate, c.is_model_calc, c.rhythm_type"
+                + "       c.id AS cfg_id, c.annual_growth_rate,"
+                // ⚠️ tinyint(1) 会被 Connector/J 映射成 Boolean, 必须 CAST 成 int
+                //    is_model_calc=2 (存量保持) 会被读成 FALSE → intOf() 返回 0
+                //    → 分支判定错误, 存量节点被误判为「模型决策」
+                + "       CAST(c.is_model_calc AS SIGNED) AS is_model_calc,"
+                + "       CAST(c.rhythm_type AS SIGNED) AS rhythm_type"
                 + "  FROM prcp_coa_node n"
                 + "  JOIN prcp_data_basic b ON b.coa_node_id = n.id AND b.data_date = :bd AND b.is_deleted = 0"
                 + "  LEFT JOIN prcp_sim_node_config c ON c.coa_node_id = n.id AND c.scheme_id = :sid AND c.is_deleted = 0"
@@ -307,6 +319,16 @@ public class NewBusinessEngine extends EngineBase {
                     }
                     nd.unitScale = BucketMath.UNIT_SCALE_BY_UNIT.getOrDefault(
                             String.valueOf(gc.getOrDefault("amount_unit", "WAN")), new BigDecimal("10000"));
+                    // 浮动范围 (框住未来业务浮动幅度) — float_type=0 / float_value 空 = 不限制
+                    nd.floatType = intOf(gc.get("float_type"), 0);
+                    nd.floatValue = BucketMath.toBD(gc.get("float_value"));
+                    nd.floatUnitScale = BucketMath.UNIT_SCALE_BY_UNIT.getOrDefault(
+                            String.valueOf(gc.getOrDefault("float_unit", "WAN")), new BigDecimal("10000"));
+                } else {
+                    // 未配 growth_config → 5 年参数全 0 (只滚桶不投放)
+                    nd.floatType = 0;
+                    nd.floatValue = null;
+                    nd.floatUnitScale = new BigDecimal("10000");
                 }
 
                 // 节奏权重 (三重降级保护见 BucketMath.getRhythmWeights)
@@ -314,6 +336,11 @@ public class NewBusinessEngine extends EngineBase {
                 nd.rhythmWeights = BucketMath.getRhythmWeights(rhythmType, rhythmByCfg.get(cfgId));
             } else {
                 nd.rhythmWeights = BucketMath.defaultLinearWeights();
+                // ⚠️ 浮动范围必须在此显式重置,
+                //    否则会沿用「上一个节点」的残留值, 导致未配置节点被误加浮动约束。
+                nd.floatType = 0;
+                nd.floatValue = null;
+                nd.floatUnitScale = new BigDecimal("10000");
             }
 
             // v2.4: 完整 60 月到期排期 —— 先装入基准日存量, 后续投放落点都会累加进来
@@ -346,9 +373,17 @@ public class NewBusinessEngine extends EngineBase {
             NamedParameterJdbcTemplate jdbc, List<Long> cfgIds) {
         Map<Long, Map<String, Object>> byCfg = new HashMap<>();
         if (cfgIds.isEmpty()) return byCfg;
-        String sql = "SELECT config_id, growth_type,"
+        String sql = "SELECT config_id,"
+                // ⚠️ tinyint(1) 会被 Connector/J 映射成 Boolean, 必须 CAST 成 int
+                //    否则 growth_type=2 会被读成 TRUE → intOf() 返回 1
+                //    → year_target 误按「基数 × 增速%」计算 → 数值爆炸溢出 decimal(20,4)
+                + "       CAST(growth_type AS SIGNED) AS growth_type,"
                 + "       year1_value, year2_value, year3_value, year4_value, year5_value,"
-                + "       amount_unit"
+                + "       amount_unit,"
+                // 浮动范围 (框住未来业务浮动幅度)
+                // ⚠️ float_type 同为 tinyint(1), 同样需要 CAST
+                + "       CAST(float_type AS SIGNED) AS float_type,"
+                + "       float_value, float_unit"
                 + "  FROM prcp_sim_growth_config WHERE config_id IN (:cids) AND is_deleted=0";
         List<Map<String, Object>> rows = jdbc.queryForList(sql,
                 new MapSqlParameterSource("cids", cfgIds));
@@ -472,7 +507,8 @@ public class NewBusinessEngine extends EngineBase {
                 BigDecimal plannedDueK = BucketMath.peekDue(state, k);
                 BigDecimal release = BucketMath.takeDue(state, k);
                 Map<String, BigDecimal> mnMap = BucketMath.computeMonthNewV2(
-                        nd.growthType, yearTarget, rhythmWeight, release);
+                        nd.growthType, yearTarget, rhythmWeight, release,
+                        nd.floatType, nd.floatValue, nd.floatUnitScale, baseBalance);
                 BigDecimal add = mnMap.get("add");
                 BigDecimal monthNew = mnMap.get("month_new");
                 nd.cumPlanned = nd.cumPlanned.add(monthNew);

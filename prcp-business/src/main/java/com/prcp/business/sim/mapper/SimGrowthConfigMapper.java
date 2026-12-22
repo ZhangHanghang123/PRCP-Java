@@ -47,7 +47,10 @@ public interface SimGrowthConfigMapper {
         "       CAST(growth_type AS SIGNED) AS growthType,",
         "       year1_value AS year1Value, year2_value AS year2Value,",
         "       year3_value AS year3Value, year4_value AS year4Value,",
-        "       year5_value AS year5Value, unit, amount_unit AS amountUnit, remark",
+        "       year5_value AS year5Value, unit, amount_unit AS amountUnit, remark,",
+        // 浮动范围 (框住未来业务浮动幅度) — 对位 Python routers/sim.py
+        "       CAST(float_type AS SIGNED) AS floatType,",
+        "       float_value AS floatValue, float_unit AS floatUnit",
         "  FROM prcp_sim_growth_config",
         " WHERE config_id = #{configId} AND is_deleted = 0",
         " LIMIT 1"
@@ -82,6 +85,9 @@ public interface SimGrowthConfigMapper {
      * @param unit       单位 (%, 或金额单位)
      * @param amountUnit 金额单位 (WAN/YI), growth_type=2/4 生效
      * @param remark     备注
+     * @param floatType  浮动范围类型 0=不限制 1=浮动比例 2=绝对金额
+     * @param floatValue 浮动范围值 (比例%或金额)，NULL/0 表示不限制
+     * @param floatUnit  浮动范围金额单位 (WAN/YI)，float_type=2 生效
      * @param uid        操作人
      * @return 受影响行数
      */
@@ -89,10 +95,12 @@ public interface SimGrowthConfigMapper {
         "INSERT INTO prcp_sim_growth_config",
         " (config_id, scheme_id, scheme_code, scheme_name, coa_node_id, coa_node_code, coa_node_name,",
         "  growth_type, year1_value, year2_value, year3_value, year4_value, year5_value,",
-        "  unit, amount_unit, remark, is_deleted, created_by, updated_by)",
+        "  unit, amount_unit, remark, is_deleted, created_by, updated_by,",
+        "  float_type, float_value, float_unit)",
         " VALUES (#{configId}, #{schemeId}, #{schemeCode}, #{schemeName}, #{coaNodeId}, #{coaNodeCode}, #{coaNodeName},",
         "         #{growthType}, #{y1}, #{y2}, #{y3}, #{y4}, #{y5},",
-        "         #{unit}, #{amountUnit}, #{remark}, 0, #{uid}, #{uid})"
+        "         #{unit}, #{amountUnit}, #{remark}, 0, #{uid}, #{uid},",
+        "         #{floatType}, #{floatValue}, #{floatUnit})"
     })
     int insertOne(@Param("configId") Long configId, @Param("schemeId") Long schemeId,
                   @Param("schemeCode") String schemeCode, @Param("schemeName") String schemeName,
@@ -102,7 +110,8 @@ public interface SimGrowthConfigMapper {
                   @Param("y3") java.math.BigDecimal y3, @Param("y4") java.math.BigDecimal y4,
                   @Param("y5") java.math.BigDecimal y5, @Param("unit") String unit,
                   @Param("amountUnit") String amountUnit, @Param("remark") String remark,
-                  @Param("uid") Long uid);
+                  @Param("floatType") int floatType, @Param("floatValue") java.math.BigDecimal floatValue,
+                  @Param("floatUnit") String floatUnit, @Param("uid") Long uid);
 
     /**
      * <p>更新增长配置</p>
@@ -113,6 +122,9 @@ public interface SimGrowthConfigMapper {
      * @param unit       单位
      * @param amountUnit 金额单位
      * @param remark     备注
+     * @param floatType  浮动范围类型 0=不限制 1=浮动比例 2=绝对金额
+     * @param floatValue 浮动范围值 (比例%或金额)，NULL/0 表示不限制
+     * @param floatUnit  浮动范围金额单位 (WAN/YI)，float_type=2 生效
      * @param uid        操作人
      * @return 受影响行数
      */
@@ -121,6 +133,7 @@ public interface SimGrowthConfigMapper {
         "       year1_value = #{y1}, year2_value = #{y2}, year3_value = #{y3},",
         "       year4_value = #{y4}, year5_value = #{y5},",
         "       unit = #{unit}, amount_unit = #{amountUnit}, remark = #{remark},",
+        "       float_type = #{floatType}, float_value = #{floatValue}, float_unit = #{floatUnit},",
         "       is_deleted = 0, updated_by = #{uid}, updated_at = NOW()",
         " WHERE id = #{id}"
     })
@@ -129,7 +142,8 @@ public interface SimGrowthConfigMapper {
                   @Param("y3") java.math.BigDecimal y3, @Param("y4") java.math.BigDecimal y4,
                   @Param("y5") java.math.BigDecimal y5, @Param("unit") String unit,
                   @Param("amountUnit") String amountUnit, @Param("remark") String remark,
-                  @Param("uid") Long uid);
+                  @Param("floatType") int floatType, @Param("floatValue") java.math.BigDecimal floatValue,
+                  @Param("floatUnit") String floatUnit, @Param("uid") Long uid);
 
     /**
      * <p>软删增长配置</p>
