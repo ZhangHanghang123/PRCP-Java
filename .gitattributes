@@ -1,0 +1,26 @@
+# SQL 脚本必须保持 LF 换行 —— CRLF 会导致 mysql 客户端在 DELIMITER /
+# 多行语句处解析异常，且与服务器端导出的原文不一致
+*.sql text eol=lf
+
+# 前端源码按 LF 处理（与 CI/构建环境一致）
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.vue text eol=lf
+*.css text eol=lf
+*.scss text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+
+# Shell 脚本必须 LF —— CRLF 会导致 bash 报 `bad interpreter: /bin/sh^M`
+*.sh text eol=lf
+
+# 二进制文件不做换行转换
+*.jar binary
+*.xlsx binary
+*.docx binary
+*.pptx binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.zip binary
