@@ -55,6 +55,19 @@ public class ReverseDashboardService {
     private static final List<String> DEFAULT_METRIC_TYPES = List.of("ROE", "CET1", "LCR", "NSFR", "DELTA_EVE");
 
     /**
+     * <p>贷款利率节点前缀 — 对位 Python {@code LOAN_RATE_PREFIXES}</p>
+     */
+    private static final List<String> LOAN_RATE_PREFIXES =
+            List.of("S01010101", "S01010102", "S01010103", "S01010104", "S01010105");
+
+    /**
+     * <p>指标分组标签 — 对位 Python MetricPicker 的 groupLabel</p>
+     */
+    private static final Map<String, String> DISPLAY_GROUP_LABEL = Map.of(
+            "BS", "资产负债类",
+            "REG", "监管指标");
+
+    /**
      * <p>KPI 编码 → 指标类型 (目标达成计算用) — 对位 Python REG_TO_METRIC</p>
      */
     private static final Map<String, String> REG_TO_METRIC = new LinkedHashMap<>();
@@ -779,6 +792,12 @@ public class ReverseDashboardService {
             // 12c. 基期 KPI（date_offset=1）— 用于 KPI 卡的基期对比
             Map<String, Object> kpiBase = buildKpiBase(schemeCode, runId, nodes, baseDate);
 
+            // 12d. 可展示指标（按 prcp_kpi_definition 动态组装）— 对位 Python available_metrics
+            //   前端据此渲染指标卡并提供「齿轮多选」能力；不再硬编码指标清单。
+            Map<String, Object> metricsPack = buildAvailableMetrics(
+                    revId, schemeCode, runId, nodes, revMap, metricMap, basicMap,
+                    dataDateStr, baseDate, kpiBase);
+
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("scheme_code", schemeCode);
             resp.put("scheme_name", rev.get("schemeName"));
@@ -792,6 +811,8 @@ public class ReverseDashboardService {
             resp.put("m12_date", m12Date);
             resp.put("kpi", kpi);
             resp.put("kpi_base", kpiBase);
+            resp.put("available_metrics", metricsPack.get("available_metrics"));
+            resp.put("default_selected", metricsPack.get("default_selected"));
             resp.put("trend", trendObj);
             resp.put("category_distribution", categoryDistribution);
             resp.put("node_matrix", nodeMatrix);
@@ -1438,6 +1459,329 @@ public class ReverseDashboardService {
         for (String m : DEFAULT_METRIC_TYPES) mAvg.put(m, avgMetric(nodes, metricMap, m));
         base.put("metric_avg", mAvg);
         return base;
+    }
+
+    // ========================================================================
+    // 可展示指标（available_metrics）—— 对位 Python reverse_dashboard.py
+    //   「# ============ 可展示指标（按指标定义动态组装）============」
+    //
+    //   数据来源链：组合方案(prcp_reverse_scheme.kpi_scheme_id)
+    //              → 指标方案(prcp_kpi_scheme)
+    //              → 指标定义(prcp_kpi_definition)
+    //
+    //   取值口径复用本类已有的同一批函数（sumByCat / 加权利率 / avgMetric），
+    //   确保与 kpi / kpi_base 字段数值完全一致（不引入第二套口径）。
+    //
+    //   value_source 三类：
+    //     BS_CATEGORY_SUM  → 按大类汇总末级节点余额（ASSET/LIABILITY/EQUITY/OFF_BALANCE）
+    //     NODE_WEIGHTED_RATE → 指定节点前缀集合的余额加权平均利率
+    //     ENGINE_METRIC    → prcp_metric_coefficient 节点级指标的算术平均
+    // ========================================================================
+
+    /**
+     * <p>组装可展示指标清单 + 默认选中项</p>
+     *
+     * @param revId      反算方案 ID (用于取 kpi_scheme_id)
+     * @param schemeCode 反算方案编码
+     * @param runId      Run ID
+     * @param nodes      全部节点
+     * @param revMap     当前期节点 → 余额/利率
+     * @param metricMap  当前期节点 → 指标 → 值
+     * @param basicMap   基础数据（末级标记）
+     * @param dataDate   当前期数据日期
+     * @param baseDate   方案基准日 (基期对照用)
+     * @param kpiBase    基期 KPI (period + 三类基期值)
+     * @return {available_metrics: List&lt;Map&gt;, default_selected: List&lt;String&gt;}
+     */
+    private Map<String, Object> buildAvailableMetrics(
+            Long revId, String schemeCode, Long runId,
+            List<Map<String, Object>> nodes,
+            Map<String, Map<String, Object>> revMap,
+            Map<String, Map<String, BigDecimal>> metricMap,
+            Map<String, Map<String, Object>> basicMap,
+            String dataDate, String baseDate, Map<String, Object> kpiBase) {
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> availableMetrics = new ArrayList<>();
+
+        // ---------- 1. 定位指标方案 ----------
+        Long kpiSchemeId = null;
+        List<Map<String, Object>> ksRows = jdbc.queryForList(
+                "SELECT kpi_scheme_id AS kpiSchemeId FROM prcp_reverse_scheme"
+              + " WHERE scheme_code = ? AND is_deleted = 0 LIMIT 1", schemeCode);
+        if (!ksRows.isEmpty() && ksRows.get(0).get("kpiSchemeId") != null) {
+            kpiSchemeId = ((Number) ksRows.get(0).get("kpiSchemeId")).longValue();
+        }
+
+        // ---------- 2. 读指标定义 ----------
+        List<Map<String, Object>> defs;
+        if (kpiSchemeId != null) {
+            defs = jdbc.queryForList(
+                    "SELECT id, kpi_code AS kpiCode, kpi_name AS kpiName, calc_unit AS calcUnit,"
+                  + " formula_desc AS formulaDesc, is_scored AS isScored, value_source AS valueSource,"
+                  + " source_params AS sourceParams, metric_code AS metricCode,"
+                  + " display_order AS displayOrder, is_displayable AS isDisplayable,"
+                  + " display_group AS displayGroup, color, threshold_min AS thresholdMin,"
+                  + " threshold_max AS thresholdMax"
+                  + " FROM prcp_kpi_definition"
+                  + " WHERE is_deleted = 0 AND scheme_id = ?"
+                  + " ORDER BY display_order ASC, id ASC", kpiSchemeId);
+        } else {
+            // 无关联指标方案时回退到「2026 监管指标方案」
+            defs = jdbc.queryForList(
+                    "SELECT id, kpi_code AS kpiCode, kpi_name AS kpiName, calc_unit AS calcUnit,"
+                  + " formula_desc AS formulaDesc, is_scored AS isScored, value_source AS valueSource,"
+                  + " source_params AS sourceParams, metric_code AS metricCode,"
+                  + " display_order AS displayOrder, is_displayable AS isDisplayable,"
+                  + " display_group AS displayGroup, color, threshold_min AS thresholdMin,"
+                  + " threshold_max AS thresholdMax"
+                  + " FROM prcp_kpi_definition"
+                  + " WHERE is_deleted = 0 AND scheme_id ="
+                  + "   (SELECT id FROM prcp_kpi_scheme WHERE scheme_code = 'SCH_REG_2026'"
+                  + "    AND is_deleted = 0 LIMIT 1)"
+                  + " ORDER BY display_order ASC, id ASC");
+        }
+
+        if (defs.isEmpty()) {
+            out.put("available_metrics", availableMetrics);
+            out.put("default_selected", new ArrayList<String>());
+            return out;
+        }
+
+        // ---------- 3. 基期数据（基期对照值）----------
+        //   基期取 date_offset=1 的月份；与 buildKpiBase 同一口径
+        String basePeriod = null;
+        Map<String, Map<String, Object>> baseRevMap = new LinkedHashMap<>();
+        Map<String, Map<String, BigDecimal>> baseMetricMap = new LinkedHashMap<>();
+        List<Map<String, Object>> baseDdRows = jdbc.queryForList(
+                "SELECT data_date AS dataDate FROM prcp_data_reverse"
+              + " WHERE scheme_code = ? AND run_id = ? AND date_offset = 1"
+              + " AND offset_unit = 'M' AND is_deleted = 0 ORDER BY data_date DESC LIMIT 1",
+                schemeCode, runId);
+        if (!baseDdRows.isEmpty()) {
+            Object bdd = baseDdRows.get(0).get("dataDate");
+            basePeriod = bdd == null ? null : bdd.toString();
+        }
+        if (basePeriod != null) {
+            List<Map<String, Object>> bRows = jdbc.queryForList(
+                    "SELECT node_code, current_balance, weighted_rate"
+                  + " FROM prcp_data_reverse WHERE scheme_code = ? AND run_id = ? AND date_offset = 1"
+                  + " AND offset_unit = 'M' AND is_deleted = 0", schemeCode, runId);
+            for (Map<String, Object> r : bRows) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("current_balance", toBD(r.get("current_balance")));
+                m.put("weighted_rate", toBD(r.get("weighted_rate")));
+                baseRevMap.put((String) r.get("node_code"), m);
+            }
+            baseMetricMap = loadMetricMap(schemeCode, null, nodes, basePeriod);
+        }
+
+        // ---------- 4. 评分索引（kpi_code → score / segment_desc / higher_is_better）----------
+        //   对位 Python: score_index = {sc["kpi_code"]: sc for sc in kpi_scores}
+        //   ⚠ Python 的 kpi_scores 只含 REG_* 指标（kpi_code LIKE 'REG_%'），
+        //     higher_is_better 来自 prcp_kpi_score_rule（Python 版该字段恒为 null，
+        //     因 kpi_scores 查询未带出 higher_is_better —— 此处按 Java 侧评分规则补齐，
+        //     比 Python 更完整；前端「达标箭头」依赖此字段）。
+        Map<String, Map<String, Object>> scoreIndex = new LinkedHashMap<>();
+        if (baseDate != null) {
+            List<Map<String, Object>> scRows = jdbc.queryForList(
+                    "SELECT d.kpi_code AS kpiCode, v.current_value AS value, v.score AS score,"
+                  + " s.segment_desc AS segDesc, r.higher_is_better AS higherIsBetter"
+                  + " FROM prcp_kpi_definition d"
+                  + " LEFT JOIN prcp_kpi_value v ON v.kpi_id = d.id AND v.data_date = ? AND v.is_deleted = 0"
+                  + " LEFT JOIN prcp_kpi_score_rule r ON r.kpi_id = d.id AND r.is_deleted = 0"
+                  + " LEFT JOIN prcp_kpi_score_segment s ON s.rule_id = r.id AND s.is_deleted = 0"
+                  + "    AND (s.min_value IS NULL OR v.current_value >= s.min_value)"
+                  + "    AND (s.max_value IS NULL OR v.current_value < s.max_value)"
+                  + " WHERE d.is_deleted = 0 AND d.kpi_code LIKE 'REG_%' ORDER BY d.id", baseDate);
+            for (Map<String, Object> r : scRows) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("score", r.get("score"));
+                m.put("segment_desc", r.get("segDesc"));
+                m.put("higher_is_better", r.get("higherIsBetter"));
+                scoreIndex.put((String) r.get("kpiCode"), m);
+            }
+        }
+
+        // ---------- 5. 逐个指标算值 ----------
+        for (Map<String, Object> d : defs) {
+            // is_displayable = 0 → 不进可展示清单
+            Object disp = d.get("isDisplayable");
+            boolean displayable = disp == null
+                    || (disp instanceof Number ? ((Number) disp).intValue() != 0 : Boolean.parseBoolean(disp.toString()));
+            if (!displayable) continue;
+
+            String kpiCode = (String) d.get("kpiCode");
+            String valueSource = d.get("valueSource") == null ? "ENGINE_METRIC" : d.get("valueSource").toString();
+            Map<String, Object> sourceParams = parseJsonObject(d.get("sourceParams"));
+
+            BigDecimal curVal = calcMetricBySource(valueSource, sourceParams, d.get("metricCode"),
+                    nodes, revMap, metricMap, basicMap, LOAN_RATE_PREFIXES);
+            BigDecimal baseVal = null;
+            if (basePeriod != null) {
+                baseVal = calcMetricBySource(valueSource, sourceParams, d.get("metricCode"),
+                        nodes, baseRevMap, baseMetricMap, basicMap, LOAN_RATE_PREFIXES);
+            }
+            // 资产负债类指标的基期值取 kpi_base 的精确值（与原字段完全一致）
+            if (basePeriod != null) {
+                if ("BS_CATEGORY_SUM".equals(valueSource)) {
+                    String cat = str(sourceParams.get("category"));
+                    String fld = _BS_BASE_FIELD.get(cat);
+                    if (fld != null) baseVal = toBD(kpiBase.get(fld));
+                } else if ("NODE_WEIGHTED_RATE".equals(valueSource)) {
+                    baseVal = toBD(kpiBase.get("loan_weighted_rate"));
+                }
+            }
+
+            Map<String, Object> sc = scoreIndex.get(kpiCode);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("kpi_code", kpiCode);
+            m.put("label", d.get("kpiName"));
+            m.put("value", curVal);
+            m.put("unit", d.get("calcUnit") == null ? "" : d.get("calcUnit").toString());
+            m.put("value_kind", d.get("calcUnit") == null ? "" : d.get("calcUnit").toString().toUpperCase());
+            m.put("color", d.get("color"));
+            Object isScored = d.get("isScored");
+            m.put("is_scored", isScored instanceof Number
+                    ? ((Number) isScored).intValue() != 0 : Boolean.parseBoolean(String.valueOf(isScored)));
+            String grp = d.get("displayGroup") == null ? "REG" : d.get("displayGroup").toString();
+            m.put("display_group", grp);
+            m.put("display_group_label", DISPLAY_GROUP_LABEL.getOrDefault(grp, grp));
+            m.put("display_order", d.get("displayOrder"));
+            m.put("desc", d.get("formulaDesc") == null ? "" : d.get("formulaDesc").toString());
+            m.put("base_value", baseVal);
+            m.put("base_period", kpiBase.get("period") != null ? kpiBase.get("period") : basePeriod);
+            m.put("score", sc == null ? null : sc.get("score"));
+            m.put("segment_desc", sc == null ? null : sc.get("segment_desc"));
+            m.put("threshold_min", d.get("thresholdMin"));
+            m.put("threshold_max", d.get("thresholdMax"));
+            m.put("higher_is_better", sc == null ? null : sc.get("higher_is_better"));
+            availableMetrics.add(m);
+        }
+
+        // ---------- 6. 默认选中：按 display_order 取前 8 个可展示指标 ----------
+        List<String> defaultSelected = new ArrayList<>();
+        for (int i = 0; i < availableMetrics.size() && i < 8; i++) {
+            defaultSelected.add((String) availableMetrics.get(i).get("kpi_code"));
+        }
+
+        out.put("available_metrics", availableMetrics);
+        out.put("default_selected", defaultSelected);
+        return out;
+    }
+
+    /**
+     * <p>大类 → kpi_base 字段名映射</p>
+     */
+    private static final Map<String, String> _BS_BASE_FIELD = Map.of(
+            "ASSET", "asset_total",
+            "LIABILITY", "liability_total",
+            "EQUITY", "equity_total",
+            "OFF_BALANCE", "off_balance");
+
+    /**
+     * <p>按 value_source 计算指标值 — 对位 Python {@code _calc_metric_by_source}</p>
+     *
+     * @param valueSource  取值来源
+     * @param params       source_params
+     * @param metricCode   metric_code (ENGINE_METRIC 用)
+     * @param nodes        节点列表
+     * @param revMap       节点 → 余额/利率
+     * @param metricMap    节点 → 指标 → 值
+     * @param basicMap     基础数据（末级标记）
+     * @param loanPrefixes 贷款利率节点前缀
+     * @return 指标值或 null
+     */
+    private BigDecimal calcMetricBySource(String valueSource, Map<String, Object> params,
+                                          Object metricCode,
+                                          List<Map<String, Object>> nodes,
+                                          Map<String, Map<String, Object>> revMap,
+                                          Map<String, Map<String, BigDecimal>> metricMap,
+                                          Map<String, Map<String, Object>> basicMap,
+                                          List<String> loanPrefixes) {
+        if (valueSource == null) valueSource = "ENGINE_METRIC";
+        if ("BS_CATEGORY_SUM".equals(valueSource)) {
+            String cat = str(params.get("category"));
+            if (cat == null || cat.isEmpty()) return null;
+            return sumByCat(nodes, revMap, cat, basicMap);
+        }
+        if ("NODE_WEIGHTED_RATE".equals(valueSource)) {
+            List<String> prefixes = strList(params.get("node_prefixes"));
+            if (prefixes.isEmpty()) return null;
+            return weightedRateByPrefix(nodes, revMap, prefixes);
+        }
+        if ("ENGINE_METRIC".equals(valueSource)) {
+            String mc = metricCode == null ? null : metricCode.toString();
+            if (mc == null || mc.isEmpty()) return null;
+            return avgMetric(nodes, metricMap, mc);
+        }
+        return null;
+    }
+
+    /**
+     * <p>按节点前缀集合取余额加权的加权平均利率 — 对位 Python {@code _weighted_rate_by_prefix}</p>
+     *
+     * <p>口径: 跳过 |余额| &lt; 0.01 的节点；加权分母为参与节点的余额和。</p>
+     */
+    private BigDecimal weightedRateByPrefix(List<Map<String, Object>> nodes,
+                                            Map<String, Map<String, Object>> revMap,
+                                            List<String> prefixes) {
+        BigDecimal num = BigDecimal.ZERO, den = BigDecimal.ZERO;
+        for (Map<String, Object> n : nodes) {
+            String nc = (String) n.get("node_code");
+            if (nc == null) continue;
+            boolean hit = false;
+            for (String p : prefixes) {
+                if (nc.startsWith(p)) { hit = true; break; }
+            }
+            if (!hit) continue;
+            Map<String, Object> r = revMap.get(nc);
+            if (r == null) continue;
+            BigDecimal bal = toBD(r.get("current_balance"));
+            BigDecimal rate = toBD(r.get("weighted_rate"));
+            if (bal == null || rate == null) continue;
+            if (bal.abs().compareTo(new BigDecimal("0.01")) < 0) continue;
+            num = num.add(bal.multiply(rate));
+            den = den.add(bal);
+        }
+        return den.compareTo(BigDecimal.ZERO) > 0 ? num.divide(den, 6, RoundingMode.HALF_UP) : null;
+    }
+
+    /**
+     * <p>解析 JSON 字符串为 Map (source_params) — 失败返回空 Map</p>
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Object> parseJsonObject(Object raw) {
+        if (raw == null) return Collections.emptyMap();
+        if (raw instanceof Map) return (Map<String, Object>) raw;
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper()
+                    .readValue(raw.toString(), Map.class);
+        } catch (Exception e) {
+            return Collections.emptyMap();
+        }
+    }
+
+    /**
+     * <p>取字符串值 (null 安全)</p>
+     */
+    private static String str(Object o) {
+        return o == null ? null : o.toString();
+    }
+
+    /**
+     * <p>取字符串列表 (兼容 JSON 数组 / 单字符串)</p>
+     */
+    private static List<String> strList(Object o) {
+        if (o == null) return Collections.emptyList();
+        if (o instanceof List) {
+            List<String> out = new ArrayList<>();
+            for (Object x : (List<?>) o) {
+                if (x != null) out.add(x.toString());
+            }
+            return out;
+        }
+        return List.of(o.toString());
     }
 
     /**
