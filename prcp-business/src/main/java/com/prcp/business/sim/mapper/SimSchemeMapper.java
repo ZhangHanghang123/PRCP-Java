@@ -69,6 +69,23 @@ public interface SimSchemeMapper extends BaseMapper<SimScheme> {
     String selectDataDate(@Param("id") Long id);
 
     /**
+     * <p>查方案的存量求解节点是否读取配置 (rolled_use_config 开关)</p>
+     *
+     * <p>v2.5 (2026-12-17, 对位 Python engine.py 886-894):
+     * <ul>
+     *   <li>0 = 存量求解节点只滚桶不投放, 浮动范围/增长配置无约束对象 → UI 应置灰</li>
+     *   <li>1 = 存量求解节点同样读取 growth/term_ratio/rhythm 配置并投放
+     *       (准确性测试方案用于验证两类节点上的计量一致性) → UI 应允许配置浮动范围</li>
+     * </ul>
+     * </p>
+     *
+     * @param id 方案 ID
+     * @return 0 / 1; 方案不存在返回 0
+     */
+    @Select("SELECT COALESCE(rolled_use_config, 0) FROM prcp_sim_scheme WHERE id = #{id} AND is_deleted = 0")
+    Integer selectRolledUseConfig(@Param("id") Long id);
+
+    /**
      * <p>刷新配置节点计数 (子查询 COUNT sim_node_config)</p>
      *
      * @param id  方案 ID

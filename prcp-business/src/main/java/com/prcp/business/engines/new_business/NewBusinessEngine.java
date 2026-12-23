@@ -105,6 +105,14 @@ public class NewBusinessEngine extends EngineBase {
             throw new IllegalArgumentException("方案缺少 coa_scheme_id 或 data_date");
         }
 
+        // v2.5: 方案级开关 rolled_use_config (对位 Python engine.py 760)
+        //   =0 (默认) → 存量求解节点只滚桶不投放
+        //   =1         → 存量求解节点同样读取 growth/term_ratio/rhythm 配置并投放
+        Object rocRaw = scheme.get("rolled_use_config");
+        int rolledUseConfig = rocRaw == null ? 0 : (rocRaw instanceof Boolean
+                ? ((Boolean) rocRaw) ? 1 : 0
+                : ((Number) rocRaw).intValue());
+
         LocalDate targetDate = BucketMath.addMonths(dataDate, monthCount);
 
         MapSqlParameterSource runParams = new MapSqlParameterSource()
@@ -128,8 +136,13 @@ public class NewBusinessEngine extends EngineBase {
             }
 
             // 步骤 3: 取每个叶子节点的初始状态 + 加载 3 类配置
-            List<NodeData> nodesData = initNodesData(jdbc, leafNodes, dataDate, monthCount);
-            int configuredCount = (int) nodesData.stream().filter(n -> n.isConfigured).count();
+            List<NodeData> nodesData = initNodesData(jdbc, leafNodes, dataDate, monthCount, rolledUseConfig);
+            // 计数口径对位 Python engine.py 893-918:
+            //   configured_count = 仅「模型决策」节点数 (is_model_calc=1)
+            //   rolled_count     = 存量求解节点数 (含 rolled_use_config=1 时也读配置的)
+            // ⚠️ 不能用 nodesData.size() - configuredCount 反推,
+            //    否则 rolled_use_config=1 时会把 24 个存量求解节点误计入 configured。
+            int configuredCount = (int) nodesData.stream().filter(n -> n.isModelNode).count();
             int rolledCount = nodesData.size() - configuredCount;
             log.info("叶子节点数: total={}, configured={}, rolled-only={}", nodesData.size(), configuredCount, rolledCount);
 
@@ -163,6 +176,8 @@ public class NewBusinessEngine extends EngineBase {
         String category;
         /** v2.1: 新业务增长方式 (is_model_calc=1 模型决策) —— 与「有无配置」共同决定分支 */
         boolean isConfigured;
+        /** v2.5: 是否为「模型决策」节点 (is_model_calc=1); false = 存量求解节点 */
+        boolean isModelNode = true;
         BigDecimal growthRate;
         List<Map<String, Object>> termRatios;
         Map<String, BigDecimal> state;
@@ -205,7 +220,11 @@ public class NewBusinessEngine extends EngineBase {
     // ========================================================================
 
     private Map<String, Object> loadScheme(NamedParameterJdbcTemplate jdbc, Long schemeId) {
-        String sql = "SELECT id, scheme_code, scheme_name, coa_scheme_id, data_date"
+        // v2.5: 带出 rolled_use_config (方案级开关, 对位 Python engine.py 750)
+        //   =0 → 存量求解节点只滚桶不投放 (默认, 历史行为不变)
+        //   =1 → 存量求解节点同样读取 growth/term_ratio/rhythm 配置并投放
+        String sql = "SELECT id, scheme_code, scheme_name, coa_scheme_id, data_date,"
+                + " COALESCE(rolled_use_config, 0) AS rolled_use_config"
                 + " FROM prcp_sim_scheme WHERE id=:id AND is_deleted=0";
         List<Map<String, Object>> rows = jdbc.queryForList(sql, new MapSqlParameterSource("id", schemeId));
         return rows.isEmpty() ? null : rows.get(0);
@@ -267,9 +286,17 @@ public class NewBusinessEngine extends EngineBase {
      *
      * <p><b>v2.1 分支判定</b>: {@code is_configured = (cfg_id != null) && (is_model_calc == 1)}
      * —— 原 Java 只看 cfg_id != null, 会把「存量求解」节点误判为「模型决策」节点。</p>
+     *
+     * <p><b>v2.5 (对位 Python engine.py 886-894)</b>: 增加方案级开关 {@code rolledUseConfig}
+     * <ul>
+     *   <li>0 (默认) → 存量求解节点只滚桶不投放 (历史行为不变)</li>
+     *   <li>1 → 存量求解节点同样读取 growth/term_ratio/rhythm 配置并投放,
+     *       用于准确性测试方案 (验证 4 类配置在两类节点上的计量一致性)</li>
+     * </ul>
+     * </p>
      */
     private List<NodeData> initNodesData(NamedParameterJdbcTemplate jdbc, List<Map<String, Object>> leafNodes,
-                                          LocalDate baseDate, int monthCount) {
+                                          LocalDate baseDate, int monthCount, int rolledUseConfig) {
         // ---- 批量加载 3 类配置 ----
         List<Long> cfgIds = new ArrayList<>();
         for (Map<String, Object> row : leafNodes) {
@@ -289,7 +316,9 @@ public class NewBusinessEngine extends EngineBase {
             // v2.1: 分支判定 = 有配置 且 is_model_calc == 1
             // ⚠️ is_model_calc / rhythm_type 是 tinyint(1), MySQL 驱动默认映射为 Boolean, 不能直接 (Number) 强转
             int isModelCalc = intOf(row.get("is_model_calc"), 2);
-            boolean isConfigured = cfgId != null && isModelCalc == 1;
+            boolean isModelNode = cfgId != null && isModelCalc == 1;
+            // v2.5: rolled_use_config=1 时, 存量求解节点也读配置并投放 (对位 Python engine.py 891-893)
+            boolean isConfigured = isModelNode || (rolledUseConfig == 1 && cfgId != null);
 
             Map<String, BigDecimal> state = BucketMath.getInitialState(jdbc, coaNodeId, baseDate);
             if (state == null) continue;
@@ -301,6 +330,7 @@ public class NewBusinessEngine extends EngineBase {
             nd.nodeLevel = row.get("node_level") == null ? 0 : ((Number) row.get("node_level")).intValue();
             nd.category = BucketMath.fetchCategory(jdbc, coaNodeId, baseDate);
             nd.isConfigured = isConfigured;
+            nd.isModelNode = isModelNode;
             nd.growthRate = isConfigured
                     ? BucketMath.toBD(row.get("annual_growth_rate"))
                     : BigDecimal.ZERO;
@@ -513,6 +543,23 @@ public class NewBusinessEngine extends EngineBase {
                 BigDecimal monthNew = mnMap.get("month_new");
                 nd.cumPlanned = nd.cumPlanned.add(monthNew);
 
+                // v2.5: 浮动截断痕迹 (对位 Python engine.py 1121-1129)
+                //   仅当 |add| 达到/超过上限时追加 "; CAPPED@<cap>"
+                String capNote = "";
+                if (isConfigured && (nd.floatType == 1 || nd.floatType == 2)
+                        && nd.floatValue != null && nd.floatValue.signum() > 0) {
+                    BigDecimal cap;
+                    if (nd.floatType == 1) {
+                        cap = baseBalance.abs().multiply(nd.floatValue)
+                                .divide(BigDecimal.valueOf(100), 6, RoundingMode.HALF_UP);
+                    } else {
+                        cap = nd.floatValue.multiply(nd.floatUnitScale);
+                    }
+                    if (cap.signum() > 0 && add.abs().compareTo(cap.subtract(new BigDecimal("0.000001"))) >= 0) {
+                        capNote = "; CAPPED@" + cap.setScale(2, RoundingMode.HALF_UP).toPlainString();
+                    }
+                }
+
                 // ===== 步骤 3: 按期限占比拆分 + 按绝对到期月落桶 =====
                 //  第 k 月投放期限 v 的业务 → 直接落到 rem_m{k+v}
                 //  v2.4: 同时把落点累加进该节点的「完整 60 月排期」
@@ -574,9 +621,12 @@ public class NewBusinessEngine extends EngineBase {
                 row.put("interest_amount", state.get("interest_amount"));
                 row.put("calc_note", isConfigured
                         ? "M" + k + "=" + dataDateKStr + "; y" + y + "m" + mInYear
+                          + "; node=" + (nd.isModelNode ? "model" : "rolled+cfg")
                           + "; gt=" + nd.growthType + "; w=" + rhythmWeight.setScale(4, RoundingMode.HALF_UP) + "%"
+                          + "; yt=" + yearTarget.setScale(2, RoundingMode.HALF_UP)
                           + "; add=" + add.setScale(2, RoundingMode.HALF_UP)
                           + "; rel=" + release.setScale(2, RoundingMode.HALF_UP)
+                          + capNote
                         : "M" + k + "=" + dataDateKStr + "; rolled-only (is_model_calc=2)");
                 allRows.add(row);
             }

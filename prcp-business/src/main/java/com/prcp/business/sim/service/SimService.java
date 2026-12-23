@@ -349,6 +349,11 @@ public class SimService {
         if (coaNodeId == null) throw BizException.badRequest("coa_node_id 必填");
         String dd = schemeMapper.selectDataDate(schemeId);
         String schemeDataDate = dd;
+        // v2.5: 方案级开关 rolled_use_config (对位 Python engine.py 886-894)
+        //   =0 → 存量求解节点只滚桶不投放 → UI 浮动范围应置灰
+        //   =1 → 存量求解节点同样读配置并投放 → UI 浮动范围可配置
+        Integer roc = schemeMapper.selectRolledUseConfig(schemeId);
+        int rolledUseConfig = roc == null ? 0 : roc;
         Map<String, Object> cfg = nodeConfigMapper.findBySchemeAndNode(schemeId, coaNodeId);
         if (cfg == null) {
             Map<String, Object> resp = new LinkedHashMap<>();
@@ -358,6 +363,7 @@ public class SimService {
             resp.put("rhythm", defaultRhythm());
             resp.put("growth", defaultGrowth());
             resp.put("scheme_data_date", schemeDataDate);
+            resp.put("rolled_use_config", rolledUseConfig);
             return R.ok(resp);
         }
         Long cfgId = ((Number) cfg.get("id")).longValue();
@@ -374,6 +380,7 @@ public class SimService {
         resp.put("rhythm", rhythm);
         resp.put("growth", readGrowth(cfgId));
         resp.put("scheme_data_date", schemeDataDate);
+        resp.put("rolled_use_config", rolledUseConfig);
         return R.ok(resp);
     }
 

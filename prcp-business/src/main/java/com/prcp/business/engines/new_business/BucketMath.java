@@ -77,6 +77,15 @@ public final class BucketMath {
     private static final int SCALE = 6;
 
     /**
+     * <p>加权平均利率的内部计算精度</p>
+     *
+     * <p>Python 用 double (约 15~17 位有效数字) 计算 weighted_rate,
+     * Java 的 BigDecimal 若按 SCALE=6 舍入会引入相对误差 ~3.6e-6,
+     * 进而放大到月利息 (10 亿级) 上差出几万元。此处放宽到 12 位以逼近 double 精度。</p>
+     */
+    private static final int SCALE_RATE = 12;
+
+    /**
      * <p>日期 + N 月 (月底处理: 1/31 + 1 月 = 2/28)</p>
      *
      * <p><b>⚠️ 与 Python 差异</b>: Python 用 {@code m // 12} (向下取整),
@@ -621,7 +630,12 @@ public final class BucketMath {
         BigDecimal denom = avg.add(mn);
         BigDecimal newWr;
         if (denom.compareTo(BigDecimal.ZERO) > 0) {
-            newWr = avg.multiply(wr).add(weightedAmount).divide(denom, SCALE, RoundingMode.HALF_UP);
+            // ⚠️ 精度口径 (对位 Python engine.py 1065-1071):
+            //   Python 用 double 全精度 new_wr 算利息, 不先舍入。
+            //   Java 若在此处按 SCALE=6 舍入再算利息, 会引入 ~3.6e-6 的相对误差
+            //   (例: wr 0.057799790030 → 0.057800, 月利息 8.8e9 差约 3.2 万)。
+            //   故内部统一用 SCALE_RATE=12 计算, 写库时由 decimal(10,6) 自行舍入。
+            newWr = avg.multiply(wr).add(weightedAmount).divide(denom, SCALE_RATE, RoundingMode.HALF_UP);
         } else {
             newWr = wr;
         }
