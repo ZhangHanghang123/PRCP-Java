@@ -32,3 +32,8 @@ logs/
 
 # 文档打包产物（内容已由同名目录跟踪，避免二进制重复入库）
 docs/*.zip
+
+# 数据导出包（240MB 全库数据 + 32MB 压缩包）— 体积过大不入库
+# 如需获取请从服务器 ~/prcp-export/ 拉取，或重新执行导出脚本
+deploy/sql/prcp_data/data/
+deploy/sql/prcp_data/prcp_data_export.tar.gz
