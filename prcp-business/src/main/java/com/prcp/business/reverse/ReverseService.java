@@ -97,15 +97,18 @@ public class ReverseService {
     public R<Map<String, Object>> listSchemes(String keyword, String status) {
         StringBuilder sql = new StringBuilder(
                 "SELECT s.id, s.scheme_code AS schemeCode, s.scheme_name AS schemeName, s.scheme_type AS schemeType,"
-              + " s.coa_scheme_id AS coaSchemeId, s.data_date AS dataDate, s.horizon_months AS horizonMonths,"
+              + " s.coa_scheme_id AS coaSchemeId, s.sim_scheme_id AS simSchemeId,"
+              + " s.data_date AS dataDate, s.horizon_months AS horizonMonths,"
               + " s.algorithm, s.model_id AS modelId, s.description, s.status, s.created_at AS createdAt, s.updated_at AS updatedAt,"
               + " cs.scheme_code AS coaCode, cs.scheme_name AS coaName,"
               + " m.model_code AS modelCode, m.model_name AS modelName, m.model_type AS modelType,"
+              + " ss.scheme_code AS simSchemeCode, ss.scheme_name AS simSchemeName,"
               + " (SELECT COUNT(*) FROM prcp_reverse_target t WHERE t.scheme_id=s.id AND t.is_deleted=0) AS targetCount,"
               + " (SELECT COUNT(*) FROM prcp_reverse_run r WHERE r.scheme_id=s.id AND r.is_deleted=0) AS runCount"
               + " FROM prcp_reverse_scheme s"
               + " LEFT JOIN prcp_coa_scheme cs ON cs.id=s.coa_scheme_id"
               + " LEFT JOIN prcp_model m ON m.id=s.model_id AND m.is_deleted=0"
+              + " LEFT JOIN prcp_sim_scheme ss ON ss.id=s.sim_scheme_id AND ss.is_deleted=0"
               + " WHERE s.is_deleted=0");
         List<Object> params = new ArrayList<>();
         if (keyword != null && !keyword.isEmpty()) {
@@ -133,16 +136,19 @@ public class ReverseService {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT s.id, s.scheme_code AS scheme_code, s.scheme_name AS scheme_name,"
               + " s.scheme_type AS scheme_type, s.coa_scheme_id AS coa_scheme_id,"
+              + " s.sim_scheme_id AS sim_scheme_id,"
               + " s.data_date AS data_date, s.horizon_months AS horizon_months,"
               + " s.algorithm, s.model_id AS model_id, s.description, s.status,"
               + " s.created_at AS created_at, s.updated_at AS updated_at,"
               + " cs.scheme_code AS coa_code, cs.scheme_name AS coa_name,"
               + " m.model_code AS model_code, m.model_name AS model_name, m.model_type AS model_type,"
+              + " ss.scheme_code AS sim_scheme_code, ss.scheme_name AS sim_scheme_name,"
               + " (SELECT COUNT(*) FROM prcp_reverse_target t WHERE t.scheme_id=s.id AND t.is_deleted=0) AS target_count,"
               + " (SELECT COUNT(*) FROM prcp_reverse_run r WHERE r.scheme_id=s.id AND r.is_deleted=0) AS run_count"
               + " FROM prcp_reverse_scheme s"
               + " LEFT JOIN prcp_coa_scheme cs ON cs.id=s.coa_scheme_id"
               + " LEFT JOIN prcp_model m ON m.id=s.model_id AND m.is_deleted=0"
+              + " LEFT JOIN prcp_sim_scheme ss ON ss.id=s.sim_scheme_id AND ss.is_deleted=0"
               + " WHERE s.id=? AND s.is_deleted=0",
                 sid);
         if (rows.isEmpty()) throw BizException.notFound("反算方案不存在");
@@ -196,6 +202,11 @@ public class ReverseService {
         upd.setUpdatedAt(LocalDateTime.now());
         upd.setCreatedAt(exist.getCreatedAt());
         schemeMapper.updateById(upd);
+        // sim_scheme_id 允许清空关联 (前端下拉可清空), 而 MyBatis-Plus 的
+        // updateById 默认忽略 null 字段 → 显式写一次 NULL 才能真正解绑
+        if (body.containsKey("sim_scheme_id") && body.get("sim_scheme_id") == null) {
+            jdbc.update("UPDATE prcp_reverse_scheme SET sim_scheme_id=NULL, updated_at=NOW() WHERE id=?", sid);
+        }
         return R.ok(Collections.singletonMap("id", sid));
     }
 
@@ -224,6 +235,9 @@ public class ReverseService {
         s.setSchemeType((String) body.get("scheme_type"));
         Object coaId = body.get("coa_scheme_id");
         if (coaId != null) s.setCoaSchemeId(((Number) coaId).longValue());
+        Object simId = body.get("sim_scheme_id");
+        if (simId == null) simId = body.get("simSchemeId");
+        if (simId != null) s.setSimSchemeId(((Number) simId).longValue());
         Object dd = body.get("data_date");
         if (dd != null) s.setDataDate(LocalDate.parse(dd.toString()));
         Object hm = body.get("horizon_months");

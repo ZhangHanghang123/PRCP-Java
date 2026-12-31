@@ -1740,11 +1740,13 @@ CREATE TABLE `prcp_reverse_scheme` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   `updated_at` datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   `kpi_scheme_id` bigint DEFAULT NULL COMMENT '关联指标方案 id（prcp_kpi_scheme.id）',
+  `sim_scheme_id` bigint DEFAULT NULL COMMENT '关联新业务模拟方案 id（prcp_sim_scheme.id，可空）',
   PRIMARY KEY (`id`),
   UNIQUE KEY `scheme_code` (`scheme_code`),
   KEY `idx_status` (`status`),
   KEY `idx_coa` (`coa_scheme_id`),
-  KEY `idx_model_id` (`model_id`)
+  KEY `idx_model_id` (`model_id`),
+  KEY `idx_sim_scheme_id` (`sim_scheme_id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=46 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='组合反算方案';
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

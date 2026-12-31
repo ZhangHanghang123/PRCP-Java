@@ -25,6 +25,13 @@ public class ReverseScheme {
     private String schemeName;
     private String schemeType;
     private Long coaSchemeId;
+    /**
+     * <p>关联的新业务模拟方案 ID (prcp_sim_scheme.id, 可空)</p>
+     *
+     * <p>用于把反算方案挂到某个新业务模拟方案上: 反算结果以该模拟方案的
+     * 余额/期限分布为输入, 做目标 KPI 的逆向求解。</p>
+     */
+    private Long simSchemeId;
     private LocalDate dataDate;
     private Integer horizonMonths;
     private String algorithm;
