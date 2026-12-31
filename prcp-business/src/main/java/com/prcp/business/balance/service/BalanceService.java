@@ -286,11 +286,8 @@ public class BalanceService {
         List<Map<String, Object>> nodes = new ArrayList<>();
         Map<Long, Map<String, Object>> nodeById = new LinkedHashMap<>();
         for (Map<String, Object> n : nodeRows) {
-            String path = (String) n.getOrDefault("path", "");
-            String cat = "";
-            if (path.contains("/")) cat = path.split("/")[1].replace("L1_", "");
             n.put("coa_node_id", n.get("id"));
-            n.put("category", cat);
+            n.put("category", resolveCategory(n));
             n.put("description", n.getOrDefault("description", ""));
             nodes.add(n);
             nodeById.put(((Number) n.get("id")).longValue(), n);
@@ -312,6 +309,12 @@ public class BalanceService {
         }
 
         // 3) 一次性查 balance
+        //    数据源兜底: prcp_data_balance 为空时回退 prcp_data_basic
+        //    (basic 是 balance 的下游派生表, 字段可对齐:
+        //     current_balance→current_amount、avg_balance→avg_balance、
+        //     weighted_rate→interest_rate、interest_amount→interest_amount、
+        //     risk_weight→risk_weight; begin_balance 用 current_balance 兜底,
+        //     capital_ratio 无对应取 0)
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT b.coa_node_id AS coaNodeId, DATE_FORMAT(b.data_date, '%Y-%m') AS ym,"
               + " b.begin_balance AS beginBalance, b.avg_balance AS avgBalance,"
@@ -320,6 +323,22 @@ public class BalanceService {
               + " FROM prcp_data_balance b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
               + " WHERE n.scheme_id = ? AND b.is_deleted = 0 AND b.data_date BETWEEN ? AND ?"
               + " ORDER BY b.coa_node_id, b.data_date", schemeId, startDate, endDate);
+        if (rows.isEmpty()) {
+            // 回退: prcp_data_basic 无 begin_balance 字段 (无独立月初口径),
+            // 单点快照场景下用 current_balance 充当月初余额, 保证「月初/月末」两列口径一致;
+            // capital_ratio 在 basic 中无对应, 置 0
+            rows = jdbc.queryForList(
+                    "SELECT b.coa_node_id AS coaNodeId, DATE_FORMAT(b.data_date, '%Y-%m') AS ym,"
+                  + " b.current_balance AS beginBalance, b.avg_balance AS avgBalance,"
+                  + " b.current_balance AS currentAmount, b.weighted_rate AS interestRate,"
+                  + " b.interest_amount AS interestAmount, 0 AS capitalRatio, b.risk_weight AS riskWeight"
+                  + " FROM prcp_data_basic b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
+                  + " WHERE n.scheme_id = ? AND b.is_deleted = 0 AND b.data_date BETWEEN ? AND ?"
+                  + " ORDER BY b.coa_node_id, b.data_date", schemeId, startDate, endDate);
+            if (!rows.isEmpty()) {
+                log.info("[balance] prcp_data_balance 无数据, 已回退 prcp_data_basic, {} 行", rows.size());
+            }
+        }
 
         // 4) 构建 matrix[coa_node_id][ym] = 7 度量
         Map<Long, Map<String, Map<String, Object>>> matrix = new LinkedHashMap<>();
@@ -343,12 +362,18 @@ public class BalanceService {
         }
 
         // 5) 按 L1 大类聚合
+        //    口径: 只统计 node_level = 3 的账户册节点 (与 Python 版 category-summary 一致),
+        //    否则父节点 (总资产) 与子节点 (各项贷款) 会重复累加, 导致金额虚高 ~3 倍
         Map<String, Map<String, Map<String, Object>>> categories = new LinkedHashMap<>();
+        Map<String, List<Long>> catNodeIds = new LinkedHashMap<>();
         for (Map.Entry<Long, Map<String, Map<String, Object>>> e : matrix.entrySet()) {
             Map<String, Object> n = nodeById.get(e.getKey());
-            if (n == null || n.get("path") == null) continue;
-            String path = (String) n.get("path");
-            String cat = path.contains("/") ? path.split("/")[1].replace("L1_", "") : "其他";
+            if (n == null) continue;
+            String cat = resolveCategory(n);
+            if (cat.isEmpty()) continue;
+            // 只统计 L3 账户册节点 (父节点与子节点重复累加会导致金额虚高 ~3 倍)
+            if (!isAccountLevel(n)) continue;
+            catNodeIds.computeIfAbsent(cat, k -> new ArrayList<>()).add(e.getKey());
             Map<String, Map<String, Object>> catMap = categories.computeIfAbsent(cat, k -> new LinkedHashMap<>());
             for (Map.Entry<String, Map<String, Object>> ymE : e.getValue().entrySet()) {
                 Map<String, Object> cb = catMap.computeIfAbsent(ymE.getKey(), k -> {
@@ -365,15 +390,18 @@ public class BalanceService {
                 cb.merge("account_count", 1, (a, b2) -> ((Number) a).intValue() + ((Number) b2).intValue());
             }
         }
-        // 计算加权值
-        for (Map<String, Map<String, Object>> catMap : categories.values()) {
-            for (Map.Entry<String, Map<String, Object>> ymE : catMap.entrySet()) {
+        // 计算加权值 (按大类内节点加权, 不能跨大类混算)
+        for (Map.Entry<String, Map<String, Map<String, Object>>> catE : categories.entrySet()) {
+            List<Long> ids = catNodeIds.getOrDefault(catE.getKey(), List.of());
+            for (Map.Entry<String, Map<String, Object>> ymE : catE.getValue().entrySet()) {
                 Map<String, Object> m = ymE.getValue();
                 double avg = ((Number) m.get("avg_balance")).doubleValue();
                 if (avg > 0) {
                     double sumWr = 0, sumCap = 0, sumRw = 0;
-                    for (Map.Entry<Long, Map<String, Map<String, Object>>> ce : matrix.entrySet()) {
-                        Map<String, Object> mm = ce.getValue().get(ymE.getKey());
+                    for (Long cid : ids) {
+                        Map<String, Map<String, Object>> byYm = matrix.get(cid);
+                        if (byYm == null) continue;
+                        Map<String, Object> mm = byYm.get(ymE.getKey());
                         if (mm == null) continue;
                         sumWr += ((Number) mm.get("interest_rate")).doubleValue() * ((Number) mm.get("avg_balance")).doubleValue();
                         sumCap += ((Number) mm.get("capital_ratio")).doubleValue() * ((Number) mm.get("avg_balance")).doubleValue();
@@ -407,14 +435,64 @@ public class BalanceService {
         return BigDecimal.valueOf(v).setScale(p, RoundingMode.HALF_UP).doubleValue();
     }
 
-    private static String camelize(String snake) {
-        StringBuilder sb = new StringBuilder();
+    /**
+     * <p>解析节点所属大类 (category)</p>
+     *
+     * <p>账户册有两套编码体系, 大类来源不同:</p>
+     * <ul>
+     *   <li><b>L1_xxx 体系</b> — path 首段就是大类, 如 <code>/L1_ASSET/...</code> → 取 path 首段去前缀</li>
+     *   <li><b>S01xxx 体系 (ZX_COA)</b> — path 首段是根节点编码 (如 <code>/S010000000000/</code>),
+     *       不是大类名; 大类取 <code>node_type</code> (ASSET / LIABILITY / EQUITY / OFF_BALANCE)</li>
+     * </ul>
+     *
+     * <p>判定: path 首段以 <code>L1_</code> 开头 → 走 path; 否则以 node_type 为准;
+     * node_type 为空时再退化取根节点编码。</p>
+     *
+     * @param n 节点行 (含 path / nodeType)
+     * @return 大类标识 (ASSET / LIABILITY / EQUITY / OFF_BALANCE), 无则空串
+     */
+    private static String resolveCategory(Map<String, Object> n) {
+        Object pathObj = n.get("path");
+        String path = pathObj == null ? "" : pathObj.toString();
+        if (path.contains("/")) {
+            String head = path.split("/")[1];
+            if (head.startsWith("L1_")) return head.substring(3);
+        }
+        Object typeObj = n.get("nodeType");
+        if (typeObj != null) {
+            String t = typeObj.toString().trim();
+            if (!t.isEmpty()) return t;
+        }
+        // 兜底: 取根节点编码
+        if (path.contains("/")) {
+            String head = path.split("/")[1];
+            if (!head.isEmpty()) return head;
+        }
+        return "";
+    }
+
+    private static String camelize(String snake) {        StringBuilder sb = new StringBuilder();
         boolean upper = false;
         for (char c : snake.toCharArray()) {
             if (c == '_') upper = true;
             else { if (upper) { sb.append(Character.toUpperCase(c)); upper = false; } else sb.append(c); }
         }
         return sb.toString();
+    }
+
+    /**
+     * <p>判断节点是否为「账户册」层级 (node_level = 3)</p>
+     *
+     * <p>账户册结构: L1 大类 → L2 币种/业务小计 → <b>L3 账户册</b> → L4/L5/L6 明细。
+     * 大类汇总只统计 L3, 否则父节点与子节点重复累加。</p>
+     *
+     * @param n 节点行 (含 nodeLevel)
+     * @return true 表示 L3 账户册节点
+     */
+    private static boolean isAccountLevel(Map<String, Object> n) {
+        Object lv = n.get("nodeLevel");
+        if (lv == null) return false;
+        try { return ((Number) lv).intValue() == 3; } catch (Exception e) { return false; }
     }
 
     /**
@@ -491,6 +569,7 @@ public class BalanceService {
         if (dataDate == null) throw BizException.badRequest("data_date 必填");
         StringBuilder sql = new StringBuilder(
                 "SELECT n.id, n.node_code AS nodeCode, n.node_name AS nodeName, n.path,"
+              + " n.node_level AS nodeLevel, n.node_type AS nodeType,"
               + " b.current_amount AS currentAmount, b.begin_balance AS beginBalance,"
               + " b.avg_balance AS avgBalance, b.interest_rate AS interestRate,"
               + " b.interest_amount AS interestAmount, b.capital_ratio AS capitalRatio, b.risk_weight AS riskWeight"
@@ -503,8 +582,8 @@ public class BalanceService {
         List<Map<String, Object>> rows = jdbc.queryForList(sql.toString(), params.toArray());
         Map<String, Map<String, Object>> buckets = new LinkedHashMap<>();
         for (Map<String, Object> r : rows) {
-            String path = (String) r.getOrDefault("path", "");
-            String cat = path.contains("/") ? path.split("/")[1].replace("L1_", "") : "其他";
+            String cat = resolveCategory(r);
+            if (cat.isEmpty()) cat = "其他";
             Map<String, Object> b = buckets.computeIfAbsent(cat, k -> {
                 Map<String, Object> mm = new LinkedHashMap<>();
                 mm.put("category", k); mm.put("account_count", 0);
