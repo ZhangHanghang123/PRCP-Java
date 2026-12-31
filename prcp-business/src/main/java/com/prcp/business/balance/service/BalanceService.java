@@ -277,6 +277,9 @@ public class BalanceService {
     public R<Map<String, Object>> bySchemeMatrix(Long schemeId, String startDate, String endDate) {
         if (schemeId == null) throw BizException.badRequest("scheme_id 必填");
         if (startDate == null || endDate == null) throw BizException.badRequest("start_date 和 end_date 必填");
+        // 记录原始区间, 用于判断是否发生过自动回退
+        final String origStartDate = startDate;
+        final String origEndDate = endDate;
 
         // 1) 加载节点
         List<Map<String, Object>> nodeRows = jdbc.queryForList(
@@ -294,13 +297,7 @@ public class BalanceService {
         }
 
         // 2) 月份列表
-        List<String> dates = new ArrayList<>();
-        LocalDate cur = LocalDate.parse(startDate).withDayOfMonth(1);
-        LocalDate end = LocalDate.parse(endDate).withDayOfMonth(1);
-        while (!cur.isAfter(end)) {
-            dates.add(cur.toString().substring(0, 7));
-            cur = cur.plusMonths(1);
-        }
+        List<String> dates = buildMonths(startDate, endDate);
         if (dates.isEmpty()) {
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("dates", new ArrayList<>()); resp.put("nodes", new ArrayList<>());
@@ -337,6 +334,47 @@ public class BalanceService {
                   + " ORDER BY b.coa_node_id, b.data_date", schemeId, startDate, endDate);
             if (!rows.isEmpty()) {
                 log.info("[balance] prcp_data_balance 无数据, 已回退 prcp_data_basic, {} 行", rows.size());
+            }
+        }
+        // 3.5) 区间兜底: 查询区间内确实没有任何数据时, 自动改用该方案实际有数据的日期区间
+        //      (前端默认区间是硬编码的, 一旦数据基准日变化就会查空 → 空白页;
+        //       此处兜底保证任何区间都能出数, 用户手动改区间时仍按传入值生效)
+        if (rows.isEmpty()) {
+            List<Map<String, Object>> avail = jdbc.queryForList(
+                    "SELECT MIN(d.data_date) AS minDate, MAX(d.data_date) AS maxDate FROM ("
+                  + "  SELECT b.data_date FROM prcp_data_balance b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
+                  + "   WHERE n.scheme_id = ? AND b.is_deleted = 0"
+                  + "  UNION ALL"
+                  + "  SELECT b.data_date FROM prcp_data_basic b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
+                  + "   WHERE n.scheme_id = ? AND b.is_deleted = 0"
+                  + ") d", schemeId, schemeId);
+            Object minD = avail.isEmpty() ? null : avail.get(0).get("minDate");
+            Object maxD = avail.isEmpty() ? null : avail.get(0).get("maxDate");
+            if (minD != null && maxD != null) {
+                String s2 = minD.toString();
+                String e2 = maxD.toString();
+                log.info("[balance] 查询区间 [{} ~ {}] 无数据, 自动回退到实际数据区间 [{} ~ {}]", startDate, endDate, s2, e2);
+                startDate = s2;
+                endDate = e2;
+                dates = buildMonths(s2, e2);
+                rows = jdbc.queryForList(
+                        "SELECT b.coa_node_id AS coaNodeId, DATE_FORMAT(b.data_date, '%Y-%m') AS ym,"
+                      + " b.begin_balance AS beginBalance, b.avg_balance AS avgBalance,"
+                      + " b.current_amount AS currentAmount, b.interest_rate AS interestRate,"
+                      + " b.interest_amount AS interestAmount, b.capital_ratio AS capitalRatio, b.risk_weight AS riskWeight"
+                      + " FROM prcp_data_balance b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
+                      + " WHERE n.scheme_id = ? AND b.is_deleted = 0 AND b.data_date BETWEEN ? AND ?"
+                      + " ORDER BY b.coa_node_id, b.data_date", schemeId, startDate, endDate);
+                if (rows.isEmpty()) {
+                    rows = jdbc.queryForList(
+                            "SELECT b.coa_node_id AS coaNodeId, DATE_FORMAT(b.data_date, '%Y-%m') AS ym,"
+                          + " b.current_balance AS beginBalance, b.avg_balance AS avgBalance,"
+                          + " b.current_balance AS currentAmount, b.weighted_rate AS interestRate,"
+                          + " b.interest_amount AS interestAmount, 0 AS capitalRatio, b.risk_weight AS riskWeight"
+                          + " FROM prcp_data_basic b JOIN prcp_coa_node n ON n.id = b.coa_node_id"
+                          + " WHERE n.scheme_id = ? AND b.is_deleted = 0 AND b.data_date BETWEEN ? AND ?"
+                          + " ORDER BY b.coa_node_id, b.data_date", schemeId, startDate, endDate);
+                }
             }
         }
 
@@ -428,6 +466,8 @@ public class BalanceService {
         resp.put("start_date", startDate); resp.put("end_date", endDate);
         resp.put("dates", dates); resp.put("nodes", nodes);
         resp.put("matrix", matrixOut); resp.put("categories", categories);
+        // 标记是否发生过区间自动回退 (前端可据此提示用户实际生效的区间)
+        resp.put("date_range_fallback", !origStartDate.equals(startDate) || !origEndDate.equals(endDate));
         return R.ok(resp);
     }
 
@@ -493,6 +533,24 @@ public class BalanceService {
         Object lv = n.get("nodeLevel");
         if (lv == null) return false;
         try { return ((Number) lv).intValue() == 3; } catch (Exception e) { return false; }
+    }
+
+    /**
+     * <p>生成月份列表 (yyyy-MM), 按月递增, 含首尾</p>
+     *
+     * @param startDate 起始日期 yyyy-MM-dd
+     * @param endDate   结束日期 yyyy-MM-dd
+     * @return 月份字符串列表, 如 ["2025-12", "2026-01"]
+     */
+    private static List<String> buildMonths(String startDate, String endDate) {
+        List<String> dates = new ArrayList<>();
+        LocalDate cur = LocalDate.parse(startDate).withDayOfMonth(1);
+        LocalDate end = LocalDate.parse(endDate).withDayOfMonth(1);
+        while (!cur.isAfter(end)) {
+            dates.add(cur.toString().substring(0, 7));
+            cur = cur.plusMonths(1);
+        }
+        return dates;
     }
 
     /**
